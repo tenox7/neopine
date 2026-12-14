@@ -82,6 +82,7 @@ type App struct {
 	sessionDeleted map[*Account]map[string]map[mail.UID]bool
 	quitQueue      []func(a *App) tea.Cmd
 	purgeSync      bool // tests: purge works before its command returns
+	noTimers       bool // tests: no status or check ticks, so the helper can wait for slow commands
 }
 
 // New builds the app.
@@ -228,6 +229,9 @@ func (a *App) Error(format string, args ...any) {
 }
 
 func (a *App) clearStatusLater() tea.Cmd {
+	if a.noTimers {
+		return nil
+	}
 	seq := a.statusSeq
 	d := 5 * time.Second
 	if a.statusErr {

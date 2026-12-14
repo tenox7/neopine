@@ -223,8 +223,9 @@ func seedEmpty(s *Server) bool {
 	return true
 }
 
-// liveTest runs TestLive (internal/backend/imap) against the server, as
-// to_user. The test needs Sent, Drafts and Trash: they are made first.
+// liveTest runs TestLive (internal/backend/imap) and TestLiveDelete
+// (internal/ui: delete, expunge and quit in the real App) against the
+// server, as to_user. The test needs Sent, Drafts and Trash: they are made first.
 func liveTest(s *Server) bool {
 	c, err := dialIMAP(s)
 	if err != nil {
@@ -238,22 +239,29 @@ func liveTest(s *Server) bool {
 		c.Logout().Wait()
 	}
 	c.Close()
-	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestLive$", "-v", "./internal/backend/imap/")
-	cmd.Env = append(os.Environ(), "NEOPINE_TEST_IMAP="+s.IMAP, "NEOPINE_TEST_IMAP_TLS="+s.IMAPTLS,
+	env := append(os.Environ(), "NEOPINE_TEST_IMAP="+s.IMAP, "NEOPINE_TEST_IMAP_TLS="+s.IMAPTLS,
 		"NEOPINE_TEST_USER="+s.ToUser, "NEOPINE_TEST_PASS="+s.Pass)
 	if s.NoWatch {
-		cmd.Env = append(cmd.Env, "NEOPINE_TEST_NO_WATCH=1")
+		env = append(env, "NEOPINE_TEST_NO_WATCH=1")
 	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		fmt.Printf("   FAIL live: TestLive failed:\n")
-		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			fmt.Printf("        %s\n", l)
+	ok := true
+	for _, t := range []struct{ name, pkg string }{{"TestLive", "./internal/backend/imap/"}, {"TestLiveDelete", "./internal/ui/"}} {
+		cmd := exec.Command("go", "test", "-count=1", "-run", "^"+t.name+"$", "-v", t.pkg)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			fmt.Printf("   FAIL live: %s failed:\n", t.name)
+			for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				if strings.Contains(l, "--- FAIL") || strings.Contains(l, "_test.go:") || strings.Contains(l, "panic") {
+					fmt.Printf("        %s\n", l)
+				}
+			}
+			ok = false
+			continue
 		}
-		return false
+		fmt.Printf("   live   %s passed\n", t.name)
 	}
-	fmt.Printf("   live   TestLive passed\n")
-	return true
+	return ok
 }
 
 func dialIMAP(s *Server) (*imapclient.Client, error) {

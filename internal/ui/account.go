@@ -378,6 +378,18 @@ func (a *App) openInitial(ac *Account) tea.Cmd {
 	return nil
 }
 
+// syncOffline notes accounts whose store went offline during the session
+// (the cache answers alone), so the next check reconnects them.
+func (a *App) syncOffline() {
+	for _, ac := range a.accounts {
+		o, ok := ac.Store.(interface{ Offline() bool })
+		if ok && o.Offline() && ac.Connected && !ac.Offline {
+			ac.Offline = true
+			a.Status("%s is offline: showing cached mail", ac.Name())
+		}
+	}
+}
+
 // handleAccountMsg updates the accounts and folders from background
 // results. It returns true when the message was one of these.
 func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
@@ -426,11 +438,16 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 		}
 		ac := m.acct
 		ac.Folders = m.folders
-		if ac.mustCheckRoles || !ac.rolesAsked && (needsRoles(ac.Cfg) || rolesMissing(ac)) {
+		missing := rolesMissing(ac)
+		if ac.mustCheckRoles || !ac.rolesAsked && (needsRoles(ac.Cfg) || missing != "") {
 			if _, open := a.top().(*RolesScreen); !open {
 				ac.rolesAsked = true
 				a.Push(newRolesScreen(ac, a.deleteModel(ac)))
-				a.Status("Check the special folders of %s, then press A", ac.Name())
+				if missing != "" {
+					a.Error("%s. Check the special folders of %s, then press A", missing, ac.Name())
+				} else {
+					a.Status("Check the special folders of %s, then press A", ac.Name())
+				}
 			}
 		}
 		return nil, true
@@ -474,12 +491,15 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 
 	case opDoneMsg:
 		if m.err != nil {
+			a.syncOffline()
 			a.Error("%v", m.err)
 		} else if m.text != "" {
 			a.Status("%s", m.text)
 		}
 		var cmds []tea.Cmd
-		if m.reload && a.folder != nil {
+		// After an error the view may show what the server did not do
+		// (a D mark that failed): reload it.
+		if (m.reload || m.err != nil) && a.folder != nil {
 			cmds = append(cmds, a.openCmd(a.folder.acct, a.folder.name, true, false))
 		}
 		if a.cur != nil && a.cur.Store != nil {
@@ -518,6 +538,7 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 		return a.connectCmd(m.acct), true
 
 	case checkTickMsg:
+		a.syncOffline()
 		var cmds []tea.Cmd
 		if a.folder != nil && a.folder.acct.Connected && !a.folder.acct.Offline {
 			cmds = append(cmds, a.openCmd(a.folder.acct, a.folder.name, true, false))
@@ -602,6 +623,9 @@ func (a *App) loginCmd(ac *Account) tea.Cmd {
 }
 
 func (a *App) checkTick() tea.Cmd {
+	if a.noTimers {
+		return nil
+	}
 	d := time.Duration(a.cfg.General.CheckInterval) * time.Second
 	return tea.Tick(d, func(time.Time) tea.Msg { return checkTickMsg{} })
 }

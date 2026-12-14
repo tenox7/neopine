@@ -259,3 +259,96 @@ func TestLocalTrashNeedsLocalAccount(t *testing.T) {
 		t.Fatal("D without a local account removed mail")
 	}
 }
+
+// allOnly is a store that can only expunge every \Deleted message (IMAP
+// without UIDPLUS).
+type allOnly struct{ mail.Store }
+
+func (allOnly) ExpungeAllOnly(context.Context) (bool, error) { return true, nil }
+
+func (s allOnly) Expunge(ctx context.Context, folder string, uids []mail.UID) error {
+	if uids != nil {
+		return mail.ErrExpungeAll
+	}
+	return s.Store.Expunge(ctx, folder, nil)
+}
+
+// Without UIDPLUS, X asks again before any copy is made, and the copy
+// holds each message once.
+func TestExpungeAllAsksBeforeCopy(t *testing.T) {
+	ta := newTestApp(t, `delete_model = "mark"`)
+	ta.ac.Store = allOnly{ta.ac.Store}
+	all := ta.uids("INBOX")
+	mine := ta.cur()
+	other := all[0]
+	if other == mine {
+		other = all[1]
+	}
+	if err := ta.ac.Store.SetFlags(context.Background(), "INBOX", []mail.UID{other}, []mail.Flag{mail.FlagDeleted}, true); err != nil {
+		t.Fatal(err)
+	}
+	ta.key("d")
+	ta.key("x")
+	ta.key("y")
+	if ta.a.prompt == nil || !strings.Contains(ta.a.prompt.Note, "ALL 2 messages") {
+		t.Fatal("no second question about all marked messages")
+	}
+	if ta.copyFile("INBOX") != "" {
+		t.Fatal("a copy was made before the second question")
+	}
+	ta.key("n")
+	if got := len(ta.uids("INBOX")); got != len(all) {
+		t.Fatalf("No removed mail: %d of %d left", got, len(all))
+	}
+	ta.key("x")
+	ta.key("y")
+	ta.key("y")
+	if got := len(ta.uids("INBOX")); got != len(all)-2 {
+		t.Fatalf("%d messages left, want %d", got, len(all)-2)
+	}
+	if n := strings.Count(ta.copyFile("INBOX"), "\nSubject: "); n != 2 {
+		t.Fatalf("the copy has %d messages, want 2", n)
+	}
+}
+
+// Without UIDPLUS, when nothing is marked deleted any more, X says so.
+func TestExpungeAllNothingMarked(t *testing.T) {
+	ta := newTestApp(t, `delete_model = "mark"`)
+	ta.ac.Store = allOnly{ta.ac.Store}
+	n := len(ta.uids("INBOX"))
+	uid := ta.cur()
+	ta.key("d")
+	// Another program removes the mark.
+	if err := ta.ac.Store.SetFlags(context.Background(), "INBOX", []mail.UID{uid}, []mail.Flag{mail.FlagDeleted}, false); err != nil {
+		t.Fatal(err)
+	}
+	ta.key("x")
+	ta.key("y")
+	if ta.a.prompt != nil {
+		t.Fatalf("a second question: %q", ta.a.prompt.Note)
+	}
+	if !strings.Contains(ta.a.status, "no message") {
+		t.Fatalf("status %q", ta.a.status)
+	}
+	if got := len(ta.uids("INBOX")); got != n {
+		t.Fatalf("%d messages, want %d", got, n)
+	}
+}
+
+// Without UIDPLUS, when only the user's marks are there, the second
+// question says so.
+func TestExpungeAllOnlyMine(t *testing.T) {
+	ta := newTestApp(t, `delete_model = "mark"`)
+	ta.ac.Store = allOnly{ta.ac.Store}
+	n := len(ta.uids("INBOX"))
+	ta.key("d")
+	ta.key("x")
+	ta.key("y")
+	if ta.a.prompt == nil || !strings.Contains(ta.a.prompt.Note, "Only this one is marked now") {
+		t.Fatal("no second question for this message")
+	}
+	ta.key("y")
+	if got := len(ta.uids("INBOX")); got != n-1 {
+		t.Fatalf("%d messages, want %d", got, n-1)
+	}
+}

@@ -40,13 +40,20 @@ type purgeJob struct {
 	quit   bool // part of quitting: errors go to stderr after exit
 }
 
-type purgeDoneMsg struct {
-	job      purgeJob
+// purgeResult is what runPurge did.
+type purgeResult struct {
 	n        int    // messages removed
 	copyPath string // where the copy is, "" without one
 	err      error
-	allCount int // ErrExpungeAll came back: the \Deleted messages in the folder
-	then     func(a *App) tea.Cmd
+	needAll  bool // the store can only expunge every \Deleted message: nothing was copied or removed
+	allCount int  // then: the \Deleted messages in the folder now
+	allSame  bool // and they are just the messages asked for
+}
+
+type purgeDoneMsg struct {
+	job purgeJob
+	purgeResult
+	then func(a *App) tea.Cmd
 }
 
 // removeNote says what happens to removed mail.
@@ -102,46 +109,55 @@ func (a *App) purge(j purgeJob, then func(a *App) tea.Cmd) tea.Cmd {
 	keep := config.Bool(a.cfg.General.KeepRemoved, true)
 	send := a.send
 	if a.purgeSync {
-		d := purgeDoneMsg{job: j, then: then}
-		d.n, d.copyPath, d.allCount, d.err = runPurge(j, keep, func(string) {})
+		d := purgeDoneMsg{job: j, then: then, purgeResult: runPurge(j, keep, func(string) {})}
 		return func() tea.Msg { return d }
 	}
 	return func() tea.Msg {
-		d := purgeDoneMsg{job: j, then: then}
-		d.n, d.copyPath, d.allCount, d.err = runPurge(j, keep, func(text string) {
+		return purgeDoneMsg{job: j, then: then, purgeResult: runPurge(j, keep, func(text string) {
 			if send != nil {
 				send(statusMsg{text: text})
 			}
-		})
-		return d
+		})}
 	}
 }
 
-func runPurge(j purgeJob, keep bool, progress func(string)) (n int, copyPath string, allCount int, err error) {
+func runPurge(j purgeJob, keep bool, progress func(string)) purgeResult {
 	ac, st := j.acct, j.acct.Store
 	uids := j.uids
+	fail := func(err error) purgeResult { return purgeResult{err: fmt.Errorf("nothing removed: %w", err)} }
 	if j.all {
 		ctx, cancel := ctxT()
+		var err error
 		uids, err = st.Search(ctx, j.folder, mail.Query{Deleted: true})
 		cancel()
 		if err != nil {
-			return 0, "", 0, fmt.Errorf("nothing removed: %w", err)
+			return fail(err)
 		}
 	}
 	if len(uids) == 0 && !j.delete {
-		return 0, "", 0, nil
+		return purgeResult{}
+	}
+	if !j.all && !j.whole && !j.delete {
+		// A server that can only expunge every \Deleted message: ask first,
+		// before a copy is made of mail that may stay.
+		if r, done := expungeAllFirst(j, st, uids); done {
+			return r
+		}
 	}
 	var log []string
+	var r purgeResult
 	if keep && len(uids) > 0 {
-		copyPath, log, err = saveCopy(ac, j.folder, uids, progress)
+		var err error
+		r.copyPath, log, err = saveCopy(ac, j.folder, uids, progress)
 		if err != nil {
-			return 0, "", 0, fmt.Errorf("nothing removed: cannot save a copy: %w", err)
+			return fail(fmt.Errorf("cannot save a copy: %w", err))
 		}
 	} else {
 		log = envelopeLog(ac, j.folder, uids)
 	}
 	ctx, cancel := ctxT()
 	defer cancel()
+	var err error
 	switch {
 	case j.delete:
 		err = st.DeleteFolder(ctx, j.folder)
@@ -161,17 +177,59 @@ func runPurge(j purgeJob, keep bool, progress func(string)) (n int, copyPath str
 		}
 	}
 	if errors.Is(err, mail.ErrExpungeAll) {
+		// A store without ExpungeChecker: the copy is made, nothing removed.
 		all, serr := st.Search(ctx, j.folder, mail.Query{Deleted: true})
 		if serr != nil {
-			return 0, copyPath, 0, err
+			r.err = err
+			return r
 		}
-		return 0, copyPath, max(1, len(all)), nil
+		r.needAll, r.allCount, r.allSame = true, len(all), sameUIDs(all, uids)
+		return r
 	}
 	if err != nil {
-		return 0, copyPath, 0, err
+		r.err = err
+		return r
 	}
-	writeRemovedLog(ac, j, len(uids), copyPath, log)
-	return len(uids), copyPath, 0, nil
+	writeRemovedLog(ac, j, len(uids), r.copyPath, log)
+	r.n = len(uids)
+	return r
+}
+
+// expungeAllFirst: when the store can only expunge every \Deleted message,
+// it flags the messages (j.flag), counts the \Deleted ones and returns
+// done, with nothing copied or removed. The UI then asks again.
+func expungeAllFirst(j purgeJob, st mail.Store, uids []mail.UID) (purgeResult, bool) {
+	ec, ok := st.(mail.ExpungeChecker)
+	if !ok {
+		return purgeResult{}, false
+	}
+	ctx, cancel := ctxT()
+	defer cancel()
+	only, err := ec.ExpungeAllOnly(ctx)
+	if err == nil && only && j.flag {
+		err = st.SetFlags(ctx, j.folder, uids, []mail.Flag{mail.FlagDeleted}, true)
+	}
+	if err != nil {
+		return purgeResult{err: fmt.Errorf("nothing removed: %w", err)}, true
+	}
+	if !only {
+		return purgeResult{}, false
+	}
+	all, err := st.Search(ctx, j.folder, mail.Query{Deleted: true})
+	if err != nil {
+		return purgeResult{err: fmt.Errorf("nothing removed: %w", err)}, true
+	}
+	return purgeResult{needAll: true, allCount: len(all), allSame: sameUIDs(all, uids)}, true
+}
+
+func sameUIDs(a, b []mail.UID) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 // removedDir holds the copies of removed mail and removed.log.
@@ -327,6 +385,7 @@ func pruneRemoved(days int) {
 func (a *App) handlePurgeDone(m purgeDoneMsg) tea.Cmd {
 	j := m.job
 	if m.err != nil {
+		a.syncOffline()
 		if j.quit {
 			// Nothing was removed; say so after NeoPine ends, and go on quitting.
 			a.closeErrs.Store(j.acct.Name()+" "+j.folder, m.err)
@@ -335,13 +394,20 @@ func (a *App) handlePurgeDone(m purgeDoneMsg) tea.Cmd {
 		a.Error("%q: %v", j.folder, m.err)
 		return a.afterPurge(j)
 	}
-	if m.allCount > 0 {
-		if j.quit {
-			// Never widen a removal while quitting: they stay marked.
-			a.closeErrs.Store(j.acct.Name()+" "+j.folder, fmt.Errorf("nothing removed: %w", mail.ErrExpungeAll))
+	if m.needAll && m.allCount == 0 {
+		a.Status("Nothing removed: no message in %q is marked deleted now", j.folder)
+		if m.then != nil {
 			return m.then(a)
 		}
-		return a.confirmExpungeAll(j, m.allCount, m.then)
+		return a.afterPurge(j)
+	}
+	if m.needAll {
+		if j.quit {
+			// Never widen a removal while quitting: they stay marked.
+			a.closeErrs.Store(j.acct.Name()+" "+j.folder, fmt.Errorf("nothing removed (open the folder and press X): %w", mail.ErrExpungeAll))
+			return m.then(a)
+		}
+		return a.confirmExpungeAll(j, m.allCount, m.allSame, m.then)
 	}
 	a.forgetMarks(j.acct, j.folder, j.uids, j.all || j.delete)
 	text := fmt.Sprintf("%s removed for good from %q", capital(count(m.n)), j.folder)
@@ -373,8 +439,14 @@ func (a *App) afterPurge(j purgeJob) tea.Cmd {
 
 // confirmExpungeAll asks again when the store can only expunge every
 // \Deleted message of the folder, also ones other programs marked.
-func (a *App) confirmExpungeAll(j purgeJob, n int, then func(a *App) tea.Cmd) tea.Cmd {
+func (a *App) confirmExpungeAll(j purgeJob, n int, same bool, then func(a *App) tea.Cmd) tea.Cmd {
 	note := fmt.Sprintf("The server can only remove ALL %s marked deleted in %q, also ones other programs marked.", count(n), j.folder)
+	if same {
+		note = fmt.Sprintf("The server can only remove all marked messages of %q at once. Only these %d are marked now.", j.folder, n)
+		if n == 1 {
+			note = fmt.Sprintf("The server can only remove all marked messages of %q at once. Only this one is marked now.", j.folder)
+		}
+	}
 	j.all, j.flag, j.uids = true, false, nil
 	a.confirmRemove(n, fmt.Sprintf("%q", j.folder), note, func(a *App) tea.Cmd {
 		return a.purge(j, then)

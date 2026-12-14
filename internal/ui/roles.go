@@ -85,17 +85,21 @@ func needsRoles(c *config.Account) bool {
 	return c.Sent == "" || c.Drafts == "" || c.Trash == ""
 }
 
-// rolesMissing tells whether a configured role folder is not on the server.
-func rolesMissing(ac *Account) bool {
+// rolesMissing says which configured role folder is not on the server
+// ("" when all are there).
+func rolesMissing(ac *Account) string {
 	if len(ac.Folders) == 0 || ac.Cfg.Type == "local" {
-		return false // local: NeoPine makes them at first use, as Pine
+		return "" // local: NeoPine makes them at first use, as Pine
 	}
-	for _, name := range []string{ac.Cfg.Sent, ac.Cfg.Drafts, ac.Cfg.Trash} {
-		if _, ok := ac.FolderInfo(name); name != "" && !ok {
-			return true
+	for _, r := range []struct{ what, name string }{{"Sent", ac.Cfg.Sent}, {"Drafts", ac.Cfg.Drafts}, {"Trash", ac.Cfg.Trash}} {
+		if r.name == "" || strings.HasPrefix(r.name, config.LocalTrashPrefix) {
+			continue // local:Trash is in the local account
+		}
+		if _, ok := ac.FolderInfo(r.name); !ok {
+			return fmt.Sprintf("%s folder %q is not on the server", r.what, r.name)
 		}
 	}
-	return false
+	return ""
 }
 
 func (s *RolesScreen) Title() string      { return "FOLDER ROLES" }

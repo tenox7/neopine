@@ -560,6 +560,17 @@ func (s *Store) Expunge(ctx context.Context, folder string, uids []mail.UID) err
 }
 
 // Append stores a message in folder.
+// ExpungeAllOnly tells whether Expunge can only remove every \Deleted
+// message (no UIDPLUS).
+func (s *Store) ExpungeAllOnly(ctx context.Context) (bool, error) {
+	var all bool
+	err := s.do(ctx, "", func(c *imapclient.Client) error {
+		all = !canUIDExpunge(c.Caps())
+		return nil
+	})
+	return all, err
+}
+
 func (s *Store) Append(ctx context.Context, folder string, raw []byte, fl []mail.Flag, date time.Time) error {
 	return s.do(ctx, "", func(c *imapclient.Client) error {
 		cmd := c.Append(s.full(folder), int64(len(raw)), &imap.AppendOptions{Flags: imapFlags(fl), Time: date})

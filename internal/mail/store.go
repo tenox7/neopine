@@ -56,6 +56,13 @@ type Watcher interface {
 	Watch(ctx context.Context, folder string, changed func()) error
 }
 
+// ExpungeChecker is an optional Store interface. ExpungeAllOnly tells
+// whether Expunge can only remove every \Deleted message of a folder (IMAP
+// without UIDPLUS), so the UI can ask before it copies or removes anything.
+type ExpungeChecker interface {
+	ExpungeAllOnly(ctx context.Context) (bool, error)
+}
+
 // Sender is a mail transport: SMTP, sendmail, or the demo loopback.
 type Sender interface {
 	Send(ctx context.Context, from string, rcpts []string, raw []byte) error

@@ -227,14 +227,28 @@ func (a *App) saveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 		if _, ok := ac.FolderInfo(dest); !ok && len(ac.Folders) > 0 {
 			create = true
 		}
-		if deleteAfter && a.deleteModel(ac) != config.DeleteMark && !create {
+		if deleteAfter && a.deleteModel(ac) != config.DeleteMark {
 			// Save is a move: the server copies first, then removes.
-			return a.moveMsgs(f, uids, dest, fmt.Sprintf("%q", dest))
+			mv := a.moveMsgs(f, uids, dest, fmt.Sprintf("%q", dest))
+			if !create {
+				return mv
+			}
+			return func() tea.Msg {
+				ctx, cancel := ctxT()
+				defer cancel()
+				if err := ac.Store.CreateFolder(ctx, dest); err != nil {
+					return opDoneMsg{err: fmt.Errorf("cannot create %q, nothing saved: %w", dest, err), reload: true}
+				}
+				return mv()
+			}
 		}
 		if deleteAfter {
+			// Pine: the original is marked deleted; quit can remove it
+			// (expunge_on_quit) like a D mark.
 			for _, uid := range uids {
 				f.SetFlag(uid, mail.FlagDeleted, true)
 			}
+			a.markDeleted(ac, name, uids, true)
 		}
 		f.marked = map[mail.UID]bool{}
 		n := len(uids)

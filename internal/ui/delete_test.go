@@ -2,9 +2,11 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,22 +20,31 @@ import (
 	"github.com/tenox7/neopine/internal/term"
 )
 
-// testApp runs the real App on a demo account. It drives commands by
-// hand: each one runs with a short timeout, so ticks are dropped.
+// testApp runs the real App on a demo account (or a live IMAP account,
+// live_delete_test.go). It drives commands by hand: each one runs with a
+// timeout (wait), so ticks are dropped.
 type testApp struct {
-	t  *testing.T
-	a  *App
-	ac *Account
+	t    *testing.T
+	a    *App
+	ac   *Account
+	wait time.Duration
 }
 
 func newTestApp(t *testing.T, extra string) *testApp {
+	t.Helper()
+	// Each test gets its own demo store: stores are kept by account name.
+	return newTestAppWith(t, extra, "type = \"demo\"\nemail = \"you@neopine.example\"\n", 150*time.Millisecond)
+}
+
+// newTestAppWith starts the App with one account (its TOML lines, without
+// the name) and opens its INBOX index. A wait over 1 s turns ticks off.
+func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *testApp {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("NEOPINE_CONFIG_DIR", dir)
 	t.Setenv("NEOPINE_CACHE_DIR", filepath.Join(dir, "cache"))
 	path := filepath.Join(dir, "config.toml")
-	// Each test gets its own demo store: stores are kept by account name.
-	toml := "[general]\nconfirm_quit = false\n" + extra + "\n[[account]]\nname = \"" + t.Name() + "\"\ntype = \"demo\"\nemail = \"you@neopine.example\"\n"
+	toml := "[general]\nconfirm_quit = false\nkeyring = false\n" + general + "\n[[account]]\nname = \"" + t.Name() + "\"\n" + account
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -47,11 +58,17 @@ func newTestApp(t *testing.T, extra string) *testApp {
 	}
 	a := New(Options{Config: cfg, Caps: term.Caps{}, Mode: "modern", Creds: auth.NewManager(dir), Plugins: pl})
 	a.purgeSync = true // the test helper drops slow commands
-	ta := &testApp{t: t, a: a, ac: a.accounts[0]}
+	a.noTimers = wait > time.Second
+	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}
+	t.Cleanup(func() {
+		if ta.ac.Store != nil {
+			ta.ac.Store.Close()
+		}
+	})
 	ta.msg(tea.WindowSizeMsg{Width: 100, Height: 30})
 	ta.run(a.Init())
 	if a.folder == nil || a.folder.name != "INBOX" {
-		t.Fatal("INBOX did not open")
+		t.Fatalf("INBOX did not open (status %q)", a.status)
 	}
 	ta.key("i")
 	if _, ok := a.top().(*IndexScreen); !ok {
@@ -79,7 +96,7 @@ func (ta *testApp) run(cmd tea.Cmd) {
 				_, next := ta.a.Update(m)
 				queue = append(queue, next)
 			}
-		case <-time.After(150 * time.Millisecond): // a tick: drop it
+		case <-time.After(ta.wait): // a tick: drop it
 		}
 	}
 }
@@ -94,6 +111,8 @@ func (ta *testApp) key(k string) {
 	switch k {
 	case "enter":
 		code = tea.KeyEnter
+	case "home":
+		code = tea.KeyHome
 	}
 	km := tea.KeyPressMsg{Code: code}
 	if len(k) == 1 {
@@ -236,5 +255,78 @@ func TestSaveMoves(t *testing.T) {
 	}
 	if got := len(ta.uids("Archive")); got != archive+1 {
 		t.Fatalf("Archive: %d, want %d", got, archive+1)
+	}
+}
+
+// failFlags is a store whose flag changes fail (server error, offline).
+type failFlags struct{ mail.Store }
+
+func (failFlags) SetFlags(context.Context, string, []mail.UID, []mail.Flag, bool) error {
+	return errors.New("connection lost")
+}
+
+// A D mark the server did not take must not stay on the screen.
+func TestFailedMarkIsNotShown(t *testing.T) {
+	ta := newTestApp(t, `delete_model = "mark"`)
+	ta.ac.Store = failFlags{ta.ac.Store}
+	uid := ta.cur()
+	ta.key("d")
+	if ta.a.folder.Flags(uid).Has(mail.FlagDeleted) {
+		t.Fatal("the view shows a deleted mark the server does not have")
+	}
+	if !strings.Contains(ta.a.status, "connection lost") {
+		t.Fatalf("status %q", ta.a.status)
+	}
+}
+
+// An account's delete_model wins over the general one.
+func TestDeleteModelPerAccount(t *testing.T) {
+	demo := "type = \"demo\"\nemail = \"you@neopine.example\"\n"
+	ta := newTestAppWith(t, `delete_model = "remove"`, demo+`delete_model = "mark"`+"\n", 150*time.Millisecond)
+	n := len(ta.uids("INBOX"))
+	uid := ta.cur()
+	ta.key("d")
+	if ta.a.prompt != nil || len(ta.uids("INBOX")) != n || !ta.a.folder.Flags(uid).Has(mail.FlagDeleted) {
+		t.Fatal("account delete_model = mark: D must only mark")
+	}
+	ta = newTestAppWith(t, `delete_model = "mark"`, demo+`delete_model = "trash"`+"\n", 150*time.Millisecond)
+	trash := len(ta.uids("Trash"))
+	ta.key("d")
+	if got := len(ta.uids("Trash")); got != trash+1 {
+		t.Fatalf("account delete_model = trash: Trash has %d, want %d", got, trash+1)
+	}
+}
+
+func TestSaveToNewFolderMoves(t *testing.T) {
+	ta := newTestApp(t, "")
+	n := len(ta.uids("INBOX"))
+	ta.key("s")
+	for _, r := range "Brand New" {
+		ta.key(string(r))
+	}
+	ta.key("enter")
+	if got := len(ta.uids("Brand New")); got != 1 {
+		t.Fatalf("new folder: %d messages, want 1", got)
+	}
+	if got := len(ta.uids("INBOX")); got != n-1 {
+		t.Fatalf("INBOX: %d messages, want %d (a move)", got, n-1)
+	}
+}
+
+func TestSaveMarkModelQuitRemoves(t *testing.T) {
+	ta := newTestApp(t, "delete_model = \"mark\"\nexpunge_on_quit = \"yes\"")
+	n := len(ta.uids("INBOX"))
+	uid := ta.cur()
+	ta.key("s")
+	for _, r := range "Archive" {
+		ta.key(string(r))
+	}
+	ta.key("enter")
+	if got := len(ta.uids("INBOX")); got != n {
+		t.Fatal("save in mark model removed the original")
+	}
+	ta.key("q")
+	if slices.Contains(ta.uids("INBOX"), uid) {
+		t.Fatal("quit with expunge_on_quit kept the saved message marked deleted")
 	}
 }

@@ -826,6 +826,21 @@ func (s *Store) Move(ctx context.Context, folder string, uids []mail.UID, dest s
 	return err
 }
 
+// ExpungeAllOnly asks the inner store (mail.ExpungeChecker).
+func (s *Store) ExpungeAllOnly(ctx context.Context) (bool, error) {
+	c, ok := s.inner.(mail.ExpungeChecker)
+	if !ok {
+		return false, nil
+	}
+	var all bool
+	err := s.online(func() error {
+		var err error
+		all, err = c.ExpungeAllOnly(ctx)
+		return err
+	})
+	return all, err
+}
+
 func (s *Store) Expunge(ctx context.Context, folder string, uids []mail.UID) error {
 	err := s.online(func() error { return s.inner.Expunge(ctx, folder, uids) })
 	if err != nil {
