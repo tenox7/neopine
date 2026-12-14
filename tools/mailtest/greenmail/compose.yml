@@ -1,0 +1,19 @@
+# GreenMail: a Java test server. No SPECIAL-USE: roles come from names.
+# Users you@ and friend@neopine.example; it makes a user for each new recipient.
+# REST API on 38080 (POST /api/service/reset empties it).
+services:
+  greenmail:
+    image: greenmail/standalone:2.1.18
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.tls.keystore.file=/home/greenmail/greenmail.p12
+        -Dgreenmail.tls.keystore.password=changeit
+        -Dgreenmail.users=you:neopine@neopine.example,friend:neopine@neopine.example
+        -Dgreenmail.users.login=email
+    ports:
+      - 127.0.0.1:3025:3025
+      - 127.0.0.1:3465:3465
+      - 127.0.0.1:3143:3143
+      - 127.0.0.1:3993:3993
+      - 127.0.0.1:38080:8080

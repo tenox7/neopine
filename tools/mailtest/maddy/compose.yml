@@ -1,0 +1,13 @@
+# maddy 0.9 (foxcpp/maddy): IMAP, SMTP and submission in one Go program.
+# Logins are full addresses. SPECIAL-USE folders exist from the start.
+# Port 39025 takes mail for local addresses, without a login.
+services:
+  maddy:
+    build: .
+    image: neopine-mailtest-maddy
+    ports:
+      - 127.0.0.1:39143:143
+      - 127.0.0.1:39993:993
+      - 127.0.0.1:39587:587
+      - 127.0.0.1:39465:465
+      - 127.0.0.1:39025:25

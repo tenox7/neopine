@@ -1,0 +1,8 @@
+name = "Apache James 3.9"
+imap = "127.0.0.1:35993"
+smtp = "127.0.0.1:35465"
+smtp_tls = "tls"
+user = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend@neopine.example"
+note = "SPECIAL-USE; Java, in memory (empty after a restart), amd64 image; the junk folder is Spam, delimiter \".\""

@@ -1,0 +1,26 @@
+# mox (Go): an all-in-one mail server, here in its test mode "localserve".
+# start.sh writes the config and adds the users at the first start.
+# Port 37025 takes mail for any address without a login (unknown ones go to
+# the default user mox@localhost, password moxmoxmox).
+services:
+  mox:
+    # mox wants passwords of 8 characters or more: here it is neopine1.
+    image: r.xmox.nl/mox:v0.0.17
+    command: ["/bin/sh", "/start.sh"]
+    volumes:
+      - ./start.sh:/start.sh:ro
+    # mox checks that the sender's domain can take mail: this makes it resolve.
+    extra_hosts:
+      - neopine.example:127.0.0.1
+    # Ready when start.sh has made the users.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/data/mox/neopine-ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    ports:
+      - 127.0.0.1:37025:1025 # SMTP, any address, no login
+      - 127.0.0.1:37465:1465 # submission, TLS
+      - 127.0.0.1:37587:1587 # submission, STARTTLS
+      - 127.0.0.1:37143:1143 # IMAP, STARTTLS
+      - 127.0.0.1:37993:1993 # IMAPS

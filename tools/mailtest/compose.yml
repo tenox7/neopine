@@ -1,0 +1,17 @@
+# Test mail servers for NeoPine: make mailtest / mailtest-stop / mailtest-check.
+# Each server is in its own folder: compose.yml (how to run it) and
+# server.toml (ports and logins, read by ./check). Everything listens on
+# 127.0.0.1 only. Users you@neopine.example and friend@neopine.example,
+# password neopine (mox: neopine1). Certificates are self-signed.
+name: neopine-mailtest
+
+include:
+  - dovecot/compose.yml
+  - greenmail/compose.yml
+  - cyrus/compose.yml
+  - courier/compose.yml
+  - james/compose.yml
+  - stalwart/compose.yml
+  - mox/compose.yml
+  - maddy/compose.yml
+  - uw/compose.yml

@@ -1,0 +1,26 @@
+[
+  ["x:Domain/set", {"create": {"dom": {"name": "neopine.example"}}}, "domain"],
+  ["x:SystemSettings/set", {"update": {"singleton": {"defaultHostname": "mail.neopine.example", "defaultDomainId": "#dom"}}}, "settings"],
+  ["x:Email/set", {"update": {"singleton": {"defaultFolders": {
+    "inbox": {"name": "Inbox"},
+    "sent": {"name": "Sent"},
+    "drafts": {"name": "Drafts"},
+    "trash": {"name": "Trash"},
+    "junk": {"name": "Junk"},
+    "archive": {"name": "Archive"}
+  }}}}, "folders"],
+  ["x:NetworkListener/set", {"create": {
+    "smtp": {"name": "smtp", "protocol": "smtp", "bind": {"[::]:25": true}},
+    "submission": {"name": "submission", "protocol": "smtp", "bind": {"[::]:587": true}},
+    "submissions": {"name": "submissions", "protocol": "smtp", "bind": {"[::]:465": true}, "implicitTls": true},
+    "imap": {"name": "imap", "protocol": "imap", "bind": {"[::]:143": true}},
+    "imaps": {"name": "imaps", "protocol": "imap", "bind": {"[::]:993": true}, "implicitTls": true},
+    "http": {"name": "http", "protocol": "http", "bind": {"127.0.0.1:8080": true}, "useTls": false}
+  }}, "listeners"],
+  ["x:SpamSettings/set", {"update": {"singleton": {"enable": false}}}, "spam"],
+  ["x:Tracer/set", {"create": {"log": {"@type": "Stdout", "level": "info", "ansi": false}}}, "log"],
+  ["x:Account/set", {"create": {
+    "you": {"@type": "User", "name": "you", "domainId": "#dom", "credentials": {"0": {"@type": "Password", "secret": "neopine"}}},
+    "friend": {"@type": "User", "name": "friend", "domainId": "#dom", "credentials": {"0": {"@type": "Password", "secret": "neopine"}}}
+  }}, "users"]
+]

@@ -1,0 +1,25 @@
+# Apache James 3.9 (Java), the in-memory image: it keeps nothing after a stop.
+# start.sh makes a certificate, starts James and adds the users through
+# WebAdmin. Port 35025 takes mail for local users without a login, but a
+# sender at neopine.example must log in there (James stops forged senders).
+services:
+  james:
+    image: apache/james:memory-3.9.1
+    # The image is built for amd64 only (runs with Rosetta or QEMU on arm64).
+    platform: linux/amd64
+    entrypoint: ["/bin/bash", "/start.sh"]
+    volumes:
+      - ./start.sh:/start.sh:ro
+      - ./webadmin.properties:/root/conf/webadmin.properties:ro
+    # Ready when start.sh has made the users. Java starts slowly.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/neopine-ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 90
+    ports:
+      - 127.0.0.1:35025:25 # SMTP, local users, no login
+      - 127.0.0.1:35465:465 # submission, TLS
+      - 127.0.0.1:35587:587 # submission, STARTTLS
+      - 127.0.0.1:35143:143 # IMAP, STARTTLS
+      - 127.0.0.1:35993:993 # IMAPS

@@ -1,0 +1,32 @@
+# Courier-IMAP (Maildir) with OpenSMTPD for SMTP. One image, two containers.
+# OpenSMTPD writes the mail into the Maildirs that Courier reads (volume
+# courier-mail). OpenSMTPD port 34025 takes mail for any address, without
+# a login; only you@ and friend@neopine.example can log in to read it.
+services:
+  courier:
+    build: .
+    image: neopine-mailtest-courier
+    depends_on: [courier-smtpd]
+    healthcheck: # ready when IMAPS answers (for up --wait)
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/993"]
+      interval: 2s
+      retries: 30
+    volumes:
+      - courier-mail:/var/mail/neopine
+    ports:
+      - 127.0.0.1:34143:143
+      - 127.0.0.1:34993:993
+
+  courier-smtpd:
+    build: .
+    image: neopine-mailtest-courier
+    command: ["smtpd", "-d", "-f", "/etc/smtpd.conf"]
+    volumes:
+      - courier-mail:/var/mail/neopine
+    ports:
+      - 127.0.0.1:34025:25
+      - 127.0.0.1:34587:587
+      - 127.0.0.1:34465:465
+
+volumes:
+  courier-mail:

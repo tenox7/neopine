@@ -1,0 +1,6 @@
+/neopine
+/dist
+/oauth.mk
+/tools/spooltest/mbox.test
+/tools/spooltest/local.test
+.mailtest/

@@ -1,0 +1,14 @@
+# Test only: every domain is local, every address goes to Dovecot.
+compatibility_level = 3.6
+myhostname = mx.neopine.example
+mydestination =
+inet_interfaces = all
+inet_protocols = ipv4
+maillog_file = /dev/stdout
+mynetworks = 0.0.0.0/0
+smtpd_relay_restrictions = permit_mynetworks, reject
+smtpd_recipient_restrictions = permit
+virtual_mailbox_domains = static:all
+virtual_transport = lmtp:inet:dovecot:31026
+lmtp_host_lookup = native
+smtputf8_enable = yes

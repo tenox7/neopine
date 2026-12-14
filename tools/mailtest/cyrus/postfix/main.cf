@@ -1,0 +1,30 @@
+# Test only: every domain is local, every address goes to Cyrus over LMTP.
+compatibility_level = 3.6
+myhostname = mx.neopine.example
+mydestination =
+inet_interfaces = all
+inet_protocols = ipv4
+maillog_file = /dev/stdout
+mynetworks = 0.0.0.0/0
+smtpd_relay_restrictions = permit_mynetworks, reject
+smtpd_recipient_restrictions = permit
+virtual_mailbox_domains = static:all
+virtual_transport = lmtp:inet:cyrus:24
+lmtp_host_lookup = native
+smtputf8_enable = yes
+
+# Try again soon when Cyrus says "later". This happens when a new user's
+# first mail and first login both make the INBOX at the same time.
+queue_run_delay = 2s
+minimal_backoff_time = 2s
+maximal_backoff_time = 10s
+
+# STARTTLS on every port, with a self-signed certificate.
+smtpd_tls_cert_file = /etc/postfix/tls/cert.pem
+smtpd_tls_key_file = /etc/postfix/tls/key.pem
+smtpd_tls_security_level = may
+
+# Logins (submission ports only, see master.cf) from /etc/sasldb2.
+smtpd_sasl_type = cyrus
+smtpd_sasl_path = smtpd
+cyrus_sasl_config_path = /etc/postfix/sasl

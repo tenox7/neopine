@@ -1,0 +1,8 @@
+name = "Cyrus IMAP 3.10 + Postfix"
+imap = "127.0.0.1:32993"
+smtp = "127.0.0.1:32465"
+smtp_tls = "tls"
+user = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend@neopine.example"
+note = "Fastmail's server; SPECIAL-USE; folders made at first login; Postfix delivers over LMTP"

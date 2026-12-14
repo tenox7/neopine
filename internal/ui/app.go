@@ -1,0 +1,720 @@
+// Package ui is NeoPine's terminal user interface: Pine's screens, keys and
+// layout (title bar, body, status line, two-line key menu), drawn with
+// Bubble Tea and Lip Gloss, with mouse support and themes.
+package ui
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/tenox7/neopine/internal/addrbook"
+	"github.com/tenox7/neopine/internal/auth"
+	"github.com/tenox7/neopine/internal/config"
+	"github.com/tenox7/neopine/internal/mail"
+	"github.com/tenox7/neopine/internal/msg"
+	"github.com/tenox7/neopine/internal/plugin"
+	"github.com/tenox7/neopine/internal/term"
+)
+
+// Version is NeoPine's version, shown in the title bar.
+var Version = "0.1"
+
+// Options are what main hands the UI.
+type Options struct {
+	Config  *config.Config
+	Caps    term.Caps
+	Mode    string        // modern | alpine | vt
+	Charset *term.Charset // the terminal's charset; nil = UTF-8
+	Creds   *auth.Manager
+	Plugins *plugin.Manager
+	Book    *addrbook.Book
+	Debug   *log.Logger
+	Demo    bool // the demo account was added because none is configured
+	// Compose starts in the composer with these recipients (mailto).
+	ComposeTo string
+}
+
+// App is the Bubble Tea model.
+type App struct {
+	closing   sync.WaitGroup // stores closing at quit
+	closeErrs sync.Map       // account name -> error from Close
+	cfg       *config.Config
+	caps      term.Caps
+	charset   *term.Charset
+	th        *Theme
+	creds     *auth.Manager
+	plugins   *plugin.Manager
+	book      *addrbook.Book
+	debug     *log.Logger
+	accounts  []*Account
+	cur       *Account // the account of the open folder
+	folder    *Folder  // the open folder
+
+	stack  []Screen
+	w, h   int
+	prompt *Prompt
+	// pendingPW holds a password typed in the wizard until addAccount
+	// gives it to creds (the account name is chosen after it).
+	pendingPW map[*config.Account]string
+
+	status    string
+	statusErr bool
+	statusSeq int
+	bell      bool
+
+	keyPage    int
+	mouse      bool
+	clicks     clickTracker
+	imageProto string
+	send       func(tea.Msg)
+	quitting   bool
+	startup    []tea.Cmd
+
+	// sessionDeleted: messages the user marked deleted in this session
+	// (quit removes only these). quitQueue: the steps of quitting.
+	sessionDeleted map[*Account]map[string]map[mail.UID]bool
+	quitQueue      []func(a *App) tea.Cmd
+	purgeSync      bool // tests: purge works before its command returns
+}
+
+// New builds the app.
+func New(o Options) *App {
+	a := &App{
+		cfg: o.Config, caps: o.Caps, creds: o.Creds, plugins: o.Plugins, book: o.Book,
+		debug: o.Debug, w: 80, h: 24,
+	}
+	a.charset = o.Charset
+	a.th = a.newTheme(o.Mode)
+	a.mouse = config.Bool(o.Config.General.Mouse, !a.th.VT)
+	a.imageProto = o.Caps.BestImage(o.Config.General.Images)
+	for _, c := range o.Config.Accounts {
+		a.accounts = append(a.accounts, a.newAccount(c))
+	}
+	if o.Demo {
+		// Not in the config: it goes away when a real account is added.
+		demo := &config.Account{Name: "Demo", Type: "demo", Email: "you@neopine.example"}
+		demo.ApplyPreset()
+		a.accounts = append(a.accounts, a.newAccount(demo))
+	}
+	days := o.Config.General.KeepRemovedDays
+	a.startup = append(a.startup, func() tea.Msg { pruneRemoved(days); return nil })
+	a.stack = []Screen{newMainMenu()}
+	switch o.Config.General.InitialScreen {
+	case "folders":
+		a.stack = append(a.stack, newFolderList(false))
+	}
+	if o.Demo {
+		a.startup = append(a.startup, func() tea.Msg {
+			return statusMsg{text: "No accounts configured: this is the demo account. S then A adds a real one."}
+		})
+	}
+	if n := len(interrupted()); n > 0 {
+		a.startup = append(a.startup, func() tea.Msg {
+			return statusMsg{text: fmt.Sprintf("%s waiting. C continues it", plural2(n, "An interrupted message is", "%d interrupted messages are"))}
+		})
+	}
+	if o.ComposeTo != "" {
+		a.startup = append(a.startup, func() tea.Msg { return composeToMsg{to: o.ComposeTo} })
+	}
+	return a
+}
+
+type composeToMsg struct{ to string }
+
+// SetSend gives the app the program's Send, for background goroutines.
+func (a *App) SetSend(f func(tea.Msg)) { a.send = f }
+
+// Init starts connecting every account.
+func (a *App) Init() tea.Cmd {
+	cmds := append([]tea.Cmd{}, a.startup...)
+	for _, ac := range a.accounts {
+		if ac.Err != nil {
+			err := ac.Err
+			cmds = append(cmds, func() tea.Msg { return statusMsg{text: err.Error(), err: true} })
+			continue
+		}
+		cmds = append(cmds, a.connectCmd(ac))
+	}
+	if len(a.accounts) > 0 && a.accounts[0].Store != nil {
+		a.Status("Connecting to %s...", a.accounts[0].Name())
+	}
+	cmds = append(cmds, a.checkTick())
+	a.plugins.Fire(plugin.EventStartup, nil)
+	return tea.Batch(cmds...)
+}
+
+func (a *App) debugf(format string, args ...any) {
+	if a.debug != nil {
+		a.debug.Printf(format, args...)
+	}
+}
+
+// Theme returns the active theme.
+func (a *App) Theme() *Theme { return a.th }
+
+// --- screen stack ---
+
+func (a *App) top() Screen { return a.stack[len(a.stack)-1] }
+
+// Push shows a screen on top of the current one.
+func (a *App) Push(s Screen) {
+	a.stack = append(a.stack, s)
+	a.keyPage = 0
+}
+
+// Pop returns to the previous screen.
+func (a *App) Pop() {
+	if len(a.stack) > 1 {
+		a.stack = a.stack[:len(a.stack)-1]
+	}
+	a.keyPage = 0
+}
+
+// Replace swaps the top screen.
+func (a *App) Replace(s Screen) {
+	a.stack[len(a.stack)-1] = s
+	a.keyPage = 0
+}
+
+// Home goes back to the main menu.
+func (a *App) Home() {
+	a.stack = a.stack[:1]
+	a.keyPage = 0
+}
+
+// popTo pops screens until one of type T is on top; it reports success.
+func popToIndex(a *App) bool {
+	for i := len(a.stack) - 1; i >= 0; i-- {
+		if _, ok := a.stack[i].(*IndexScreen); ok {
+			a.stack = a.stack[:i+1]
+			a.keyPage = 0
+			return true
+		}
+	}
+	return false
+}
+
+// showIndex shows the index of the open folder.
+func (a *App) showIndex() {
+	if popToIndex(a) {
+		return
+	}
+	a.Home()
+	a.Push(newIndex())
+}
+
+// --- status line ---
+
+// Status shows a message on the status line for a few seconds.
+func (a *App) Status(format string, args ...any) {
+	a.status = fmt.Sprintf(format, args...)
+	a.statusErr = false
+	a.statusSeq++
+}
+
+// Error shows an error on the status line.
+func (a *App) Error(format string, args ...any) {
+	a.Status(format, args...)
+	a.statusErr = true
+	a.bell = true
+	a.debugf("error: "+format, args...)
+}
+
+func (a *App) clearStatusLater() tea.Cmd {
+	seq := a.statusSeq
+	d := 5 * time.Second
+	if a.statusErr {
+		d = 10 * time.Second
+	}
+	return tea.Tick(d, func(time.Time) tea.Msg { return clearStatusMsg{seq: seq} })
+}
+
+// --- update ---
+
+// Update is the Bubble Tea update function.
+func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
+	seq := a.statusSeq
+	cmd := a.update(m)
+	cmds := []tea.Cmd{cmd}
+	if a.quitting {
+		return a, tea.Batch(cmds...)
+	}
+	cmds = append(cmds, a.top().Fetch(a))
+	if a.statusSeq != seq && a.status != "" {
+		cmds = append(cmds, a.clearStatusLater())
+	}
+	if a.bell {
+		a.bell = false
+		cmds = append(cmds, tea.Raw("\a"))
+	}
+	return a, tea.Batch(cmds...)
+}
+
+func (a *App) update(m tea.Msg) tea.Cmd {
+	switch m := m.(type) {
+	case tea.WindowSizeMsg:
+		a.w, a.h = max(20, m.Width), max(8, m.Height)
+		return nil
+	case tea.KeyPressMsg:
+		return a.handleKey(m)
+	case tea.MouseClickMsg:
+		return a.handleMouse(m.Mouse(), false)
+	case tea.MouseWheelMsg:
+		return a.handleMouse(m.Mouse(), true)
+	case tea.PasteMsg:
+		if a.prompt != nil && a.prompt.Input != nil {
+			a.prompt.Input.Insert(m.Content)
+			return nil
+		}
+		return a.top().Update(a, m)
+	case statusMsg:
+		if m.err {
+			a.Error("%s", m.text)
+		} else {
+			a.Status("%s", m.text)
+		}
+		return nil
+	case clearStatusMsg:
+		if m.seq == a.statusSeq {
+			a.status = ""
+		}
+		return nil
+	case composeToMsg:
+		return a.Compose(&msg.Draft{To: parseAddrs(m.to)}, nil)
+	case withMsgMsg:
+		return a.handleWithMsg(m)
+	case purgeDoneMsg:
+		return a.handlePurgeDone(m)
+	case trashListedMsg:
+		return a.handleTrashListed(m)
+	case folderListedMsg:
+		return a.handleFolderListed(m)
+	case discoveredMsg:
+		return a.handleDiscovered(m)
+	case accountClosedMsg:
+		return a.handleAccountClosed(m)
+	case searchDoneMsg:
+		a.handleSearch(m)
+		return nil
+	case showTextMsg:
+		a.Push(newTextScreen(m.title, m.text))
+		return nil
+	case execDoneMsg:
+		if m.err != nil {
+			a.Error("%v", m.err)
+		} else if m.text != "" {
+			a.Status("%s", m.text)
+		}
+		return nil
+	}
+	cmd, ok := a.handleAccountMsg(m)
+	// Every screen sees background results; the top one may react.
+	var cmds []tea.Cmd
+	if ok {
+		cmds = append(cmds, cmd)
+	}
+	for _, s := range a.stack {
+		cmds = append(cmds, s.Update(a, m))
+	}
+	return tea.Batch(cmds...)
+}
+
+type execDoneMsg struct {
+	text string
+	err  error
+}
+
+func normKey(m tea.KeyPressMsg) string {
+	k := m.String()
+	if len(k) == 1 && k[0] >= 'A' && k[0] <= 'Z' {
+		k = strings.ToLower(k)
+	}
+	return k
+}
+
+func (a *App) handleKey(m tea.KeyPressMsg) tea.Cmd {
+	k := normKey(m)
+	if a.prompt != nil {
+		return a.prompt.handleKey(a, k, m)
+	}
+	if k == "ctrl+l" {
+		return tea.ClearScreen
+	}
+	if _, raw := a.top().(*ComposeScreen); !raw && k == "o" && len(a.top().Keys(a)) > 12 {
+		a.keyPage++
+		return nil
+	}
+	if cmd, ok := a.top().HandleKey(a, k, m); ok {
+		return cmd
+	}
+	return a.globalKey(k)
+}
+
+// globalKey handles the commands that work on most screens.
+func (a *App) globalKey(k string) tea.Cmd {
+	switch k {
+	case "q", "ctrl+c":
+		return a.quit()
+	case "?", "ctrl+g", "f1":
+		a.Push(newHelp(a.top().Title(), a.top().Help()))
+	case "m", "f2":
+		a.Home()
+	case "l", "f3":
+		a.Push(newFolderList(false))
+	case "i", "f4":
+		if a.folder == nil {
+			a.Error("No folder is open yet")
+			return nil
+		}
+		a.showIndex()
+	case "c":
+		return a.composeNew(&msg.Draft{})
+	case "a":
+		a.Push(newAddrBook(nil))
+	case "s":
+		a.Push(newSetup())
+	case "<", ",", "esc":
+		if len(a.stack) > 1 {
+			a.Pop()
+		}
+	case "":
+	default:
+		if cmd, ok := a.runUserCommand(k); ok {
+			return cmd
+		}
+		if len(k) == 1 || strings.HasPrefix(k, "ctrl+") {
+			a.Error("Command %q not defined for this screen. Use ? for help", k)
+		}
+	}
+	return nil
+}
+
+// WaitClosed waits, at most d, for the stores to close after quit, and
+// returns what went wrong. Local mailboxes write their last changes then.
+func (a *App) WaitClosed(d time.Duration) []string {
+	done := make(chan struct{})
+	go func() {
+		a.closing.Wait()
+		close(done)
+	}()
+	var out []string
+	select {
+	case <-done:
+	case <-time.After(d):
+		out = append(out, "NeoPine stopped waiting for the mailboxes to close")
+	}
+	a.closeErrs.Range(func(k, v any) bool {
+		out = append(out, fmt.Sprintf("%s: %v", k, v))
+		return true
+	})
+	return out
+}
+
+func (a *App) quit() tea.Cmd {
+	doQuit := func(a *App) tea.Cmd {
+		a.quitting = true
+		for _, ac := range a.accounts {
+			if ac.watches != nil {
+				ac.stopWatches()
+			}
+			if ac.Store != nil {
+				// Local mailboxes write their last changes here:
+				// main waits for it (WaitClosed).
+				st, name, local := ac.Store, ac.Name(), ac.Cfg.Type == "local"
+				a.closing.Add(1)
+				go func() {
+					defer a.closing.Done()
+					if err := st.Close(); err != nil && local {
+						a.closeErrs.Store(name, err)
+					}
+				}()
+			}
+		}
+		a.plugins.FireSync(plugin.EventQuit, nil, 3*time.Second)
+		return tea.Quit
+	}
+	steps := func(a *App) tea.Cmd { return a.quitSteps(doQuit) }
+	if config.Bool(a.cfg.General.ConfirmQuit, true) {
+		a.Ask("Really quit NeoPine?", "y", steps)
+		return nil
+	}
+	return steps(a)
+}
+
+// --- mouse ---
+
+func (a *App) handleMouse(mm tea.Mouse, wheel bool) tea.Cmd {
+	if !a.mouse {
+		return nil
+	}
+	x, y := mm.X, mm.Y
+	if wheel {
+		kind := MouseWheelDown
+		if mm.Button == tea.MouseWheelUp {
+			kind = MouseWheelUp
+		}
+		if y >= 1 && y < a.h-3 {
+			return a.top().Mouse(a, MouseEvent{X: x, Y: y - 1, Kind: kind})
+		}
+		return nil
+	}
+	if mm.Button != tea.MouseLeft && mm.Button != tea.MouseRight {
+		return nil
+	}
+	kind := a.clicks.click(x, y)
+	if mm.Button == tea.MouseRight {
+		kind = MouseRightClick
+	}
+	switch {
+	case y >= a.h-2: // key menu
+		if k, ok := a.keyAt(x, y-(a.h-2)); ok {
+			if k.Label == "O" && k.Name == "OTHER CMDS" {
+				a.keyPage++
+				return nil
+			}
+			key := k.bind()
+			if a.prompt != nil {
+				return a.prompt.handleKey(a, key, tea.KeyPressMsg{})
+			}
+			if cmd, handled := a.top().HandleKey(a, key, tea.KeyPressMsg{}); handled {
+				return cmd
+			}
+			return a.globalKey(key)
+		}
+	case y == a.h-3:
+		if a.prompt != nil && a.prompt.Input == nil && kind == MouseClick {
+			return nil
+		}
+	case y == 0:
+		if kind == MouseDouble && len(a.stack) > 1 {
+			a.Pop()
+		}
+	default:
+		if a.prompt != nil {
+			return nil
+		}
+		return a.top().Mouse(a, MouseEvent{X: x, Y: y - 1, Kind: kind})
+	}
+	return nil
+}
+
+// --- view ---
+
+// menuKeys returns the key menu entries shown now, laid out for one page.
+func (a *App) menuKeys() []Key {
+	var keys []Key
+	if a.prompt != nil {
+		keys = a.prompt.keys()
+	} else {
+		keys = a.top().Keys(a)
+	}
+	if len(keys) <= 12 {
+		return keys
+	}
+	// Pages of 11 keys plus "O OTHER CMDS" in the second slot.
+	per := 11
+	pages := (len(keys) + per - 1) / per
+	p := a.keyPage % pages
+	page := keys[p*per : min(len(keys), (p+1)*per)]
+	out := make([]Key, 0, 12)
+	out = append(out, page[0], K("O", "OTHER CMDS"))
+	out = append(out, page[1:]...)
+	return out
+}
+
+// keyAt finds the key menu entry under a click (row 0 or 1 of the menu).
+func (a *App) keyAt(x, row int) (Key, bool) {
+	keys := a.menuKeys()
+	colw := a.w / 6
+	if colw == 0 {
+		return Key{}, false
+	}
+	c := x / colw
+	i := c*2 + row
+	if c < 6 && i < len(keys) && keys[i].Label != "" {
+		return keys[i], true
+	}
+	return Key{}, false
+}
+
+func (a *App) renderKeyMenu() [2]string {
+	keys := a.menuKeys()
+	colw := a.w / 6
+	var rows [2]strings.Builder
+	for i := 0; i < 12; i++ {
+		row, c := i%2, i/2
+		cellw := colw
+		if c == 5 {
+			cellw = a.w - colw*5
+		}
+		if i >= len(keys) || keys[i].Label == "" {
+			rows[row].WriteString(strings.Repeat(" ", cellw))
+			continue
+		}
+		k := keys[i]
+		label := a.th.T(k.Label)
+		name := a.th.T(k.Name)
+		lw := msg.Width(label)
+		name = msg.Truncate(name, max(0, cellw-lw-2), "")
+		cell := a.th.KeyName.Render(label) + " " + a.th.KeyLabel.Render(name)
+		pad := cellw - lw - 1 - msg.Width(name)
+		if pad > 0 {
+			cell += strings.Repeat(" ", pad)
+		}
+		rows[row].WriteString(cell)
+	}
+	return [2]string{rows[0].String(), rows[1].String()}
+}
+
+func (a *App) titleBar() string {
+	s := a.top()
+	name := "NEOPINE " + Version
+	if a.th.Emoji {
+		name = "🌲 NEOPINE " + Version
+	}
+	left := "  " + name + "   " + s.Title()
+	if a.cur != nil && a.cur.Offline {
+		left += "   OFFLINE"
+	}
+	right := a.th.T(s.Info(a)) + " "
+	space := a.w - msg.Width(left) - msg.Width(right)
+	if space < 1 {
+		right = msg.Truncate(right, max(0, a.w-msg.Width(left)-1), "")
+		space = a.w - msg.Width(left) - msg.Width(right)
+	}
+	line := left + strings.Repeat(" ", max(0, space)) + right
+	return a.th.Title.Render(msg.Pad(line, a.w))
+}
+
+// statusLine draws the line above the key menu: the prompt or the status
+// text. above holds the first lines of a prompt too wide for one line.
+func (a *App) statusLine() (above []string, line string, cur int) {
+	if a.prompt != nil {
+		return a.prompt.render(a.th, a.w)
+	}
+	if a.status == "" {
+		return nil, "", -1
+	}
+	text := "[" + a.th.T(a.status) + "]"
+	st := a.th.Status
+	if a.statusErr {
+		st = a.th.Error
+	}
+	if msg.Width(text) <= a.w {
+		pad := max(0, (a.w-msg.Width(text))/2)
+		return nil, strings.Repeat(" ", pad) + st.Render(text), -1
+	}
+	// Too long for one line: it wraps, the first lines above.
+	parts := msg.WrapLine(text, a.w)
+	for i, l := range parts {
+		parts[i] = st.Render(msg.Pad(msg.Truncate(l, a.w, ""), a.w))
+	}
+	return parts[:len(parts)-1], parts[len(parts)-1], -1
+}
+
+// View is the Bubble Tea view function.
+func (a *App) View() tea.View {
+	if a.quitting {
+		v := tea.NewView("")
+		return v
+	}
+	bodyH := max(1, a.h-4)
+	lines := make([]string, 0, a.h)
+	lines = append(lines, a.titleBar())
+	body := a.top().View(a, a.w, bodyH)
+	for i := 0; i < bodyH; i++ {
+		l := ""
+		if i < len(body) {
+			l = body[i]
+		}
+		if ansi.StringWidth(l) > a.w {
+			l = ansi.Truncate(l, a.w, "")
+		}
+		lines = append(lines, l)
+	}
+	above, status, curX := a.statusLine()
+	if p := a.prompt; p != nil && p.Note != "" {
+		var note []string
+		for _, l := range msg.Wrap(a.th.T(p.Note), max(10, a.w-2)) {
+			note = append(note, a.th.Prompt.Render(msg.Pad(" "+l, a.w)))
+		}
+		above = append(note, above...)
+	}
+	if len(above) > bodyH {
+		above = above[len(above)-bodyH:]
+	}
+	copy(lines[len(lines)-len(above):], above)
+	lines = append(lines, status)
+	km := a.renderKeyMenu()
+	lines = append(lines, km[0], km[1])
+
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = true
+	if a.mouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
+	if !a.th.VT {
+		v.WindowTitle = "NeoPine"
+		if a.folder != nil {
+			v.WindowTitle = "NeoPine - " + a.folder.name
+		}
+	}
+	switch {
+	case a.prompt != nil && curX >= 0:
+		v.Cursor = tea.NewCursor(min(curX, a.w-1), a.h-3)
+	default:
+		if x, y, ok := a.top().Cursor(a); ok {
+			v.Cursor = tea.NewCursor(x, y+1)
+		}
+	}
+	return v
+}
+
+// --- helpers used by several screens ---
+
+func parseAddrs(s string) []mail.Address {
+	list, _ := mail.ParseList(s)
+	return list
+}
+
+// Account returns the account to use for new mail.
+func (a *App) Account() *Account {
+	if a.cur != nil {
+		return a.cur
+	}
+	if len(a.accounts) > 0 {
+		return a.accounts[0]
+	}
+	return nil
+}
+
+// myAddresses lists every address of every account (for reply-all).
+func (a *App) myAddresses() []string {
+	var out []string
+	for _, ac := range a.accounts {
+		if ac.Cfg.Email != "" {
+			out = append(out, ac.Cfg.Email)
+		}
+	}
+	return out
+}
+
+// tmpFile writes data to a temporary file.
+func tmpFile(pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		return "", err
+	}
+	return f.Name(), nil
+}

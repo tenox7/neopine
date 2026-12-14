@@ -1,0 +1,8 @@
+name = "Stalwart 1.2"
+imap = "127.0.0.1:36993"
+smtp = "127.0.0.1:36465"
+smtp_tls = "tls"
+user = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend@neopine.example"
+note = "SPECIAL-USE; Rust all-in-one server, set up through its JMAP API; SEARCH finds new mail only after about 0.1 s (index)"

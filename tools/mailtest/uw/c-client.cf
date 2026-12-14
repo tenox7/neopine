@@ -1,0 +1,7 @@
+# c-client settings for UW imapd. Lines that are not "set" lines are ignored.
+# Do not list dot files (.mailboxlist and others) as folders.
+set hide-dot-files 1
+# New folders are mbox files: they cannot have sub-folders (\NoInferiors).
+# A folder with sub-folders must be made as a directory: CREATE "name/".
+# The mix format allows both mail and sub-folders in one folder:
+# set new-folder-format mix

@@ -1,0 +1,22 @@
+# Dovecot 2.4 (IMAP, SMTP submission) with Postfix: the most common setup.
+# Submission relays to Postfix, Postfix gives the mail to Dovecot over LMTP.
+# Postfix port 31025 also takes mail for any address, without a login.
+services:
+  dovecot:
+    image: dovecot/dovecot:2.4.5
+    depends_on: [postfix]
+    environment:
+      USER_PASSWORD: neopine
+    volumes:
+      - ./neopine.conf:/etc/dovecot/conf.d/zz-neopine.conf:ro
+    ports:
+      - 127.0.0.1:31143:31143
+      - 127.0.0.1:31993:31993
+      - 127.0.0.1:31587:31587
+      - 127.0.0.1:31465:31465
+
+  postfix:
+    build: ./postfix
+    image: neopine-mailtest-postfix
+    ports:
+      - 127.0.0.1:31025:25

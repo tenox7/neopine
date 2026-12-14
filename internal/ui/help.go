@@ -1,0 +1,275 @@
+package ui
+
+// newHelp shows the help text of a screen.
+func newHelp(screen, text string) *TextScreen {
+	return newTextScreen("HELP FOR "+screen, text+helpFooter)
+}
+
+const helpFooter = `
+
+---------------------------------------------------------------------------
+NeoPine.  Keys are Pine's: the two bottom lines always show the
+commands of the screen; O shows more.  Commands are not case sensitive.
+
+  ? or ^G   help                 M   main menu         Q   quit
+  L         folder list          I   message index     C   compose
+  A         address book         S   setup             <   back
+  ^L        redraw the screen
+
+The mouse: click a message or a folder to select it, click again (or
+double-click) to open it, click a key in the menu to run it, scroll with
+the wheel.  Right-click marks a message in the index.
+
+Config: ~/.config/neopine/config.toml   Address book: ~/.addressbook
+`
+
+const helpGeneral = `GENERAL HELP
+
+NeoPine is a mail program for the terminal in the spirit of Pine and Alpine.`
+
+const helpMain = `HELP FOR THE MAIN MENU
+
+The main menu leads to the other screens.  Choose a command with its
+letter, with the arrow keys and Return, or with the mouse.
+
+  ?  HELP             this text
+  C  COMPOSE MESSAGE  write a new message
+  I  MESSAGE INDEX    the messages in the current folder
+  L  FOLDER LIST      every folder of every account
+  A  ADDRESS BOOK     nicknames for addresses
+  S  SETUP            options, accounts, colors, signature
+  Q  QUIT             leave NeoPine
+  G  GOTO FOLDER      open a folder by name (Tab completes)
+
+NeoPine opens the INBOX of the first account when it starts; the title bar
+shows the open folder.  The lines below the menu show each account and
+whether it is connected.`
+
+const helpIndex = `HELP FOR THE MESSAGE INDEX
+
+One line per message:
+
+  X+N* 12 Dec  8 Ada Lovelace    (12K) Subject
+
+  X  the message is marked (: or right-click marks; ; marks by a word)
+  +  the message is addressed to you
+  N  new (unseen)     D  deleted     A  answered     F  forwarded
+  *  flagged as important
+  @ (or a paper clip) before the subject: the message has attachments
+
+Moving:   arrows, P/N, - and Space page, Home/End, Tab next new message
+Viewing:  Return, > or V opens; a double click opens
+Acting:   D delete (moves to Trash; see Setup > Accounts > F)
+          U undelete  X expunge (asks, then removes marked mail for good)
+          R reply     F forward     S save to folder (moves it there)
+          * flag      E export to a file    | pipe to a command
+          T take the sender's address into the address book
+          W search (headers here, then the server)    $ sort
+          G go to another folder      ^R check for new mail now
+
+When messages are marked, D, U, S and * work on all of them.
+
+Headers load as you scroll, so very large folders open at once.
+New mail is noticed at once (IMAP IDLE) or every check-interval seconds.
+In a Drafts folder, Return resumes the composition.`
+
+const helpViewer = `HELP FOR THE MESSAGE TEXT
+
+Moving:   arrows scroll, Space and - page, Home/End, the mouse wheel
+          N and P go to the next and previous message
+Acting:   R reply   F forward   D delete   U undelete   S save   * flag
+          E export  | pipe      T take address      W search the text
+Parts:    > or V lists the attachments: view, save, pipe, open
+Headers:  H shows every header line, H again the short form
+Links:    Tab and Shift+Tab select links, Return opens the selected one;
+          a click opens a link.  mailto: links start the composer.
+          Web links open with the "browser" command in Setup > Config
+          (default: open on macOS, xdg-open on Linux).
+
+HTML-only messages are shown as text, with the links numbered at the
+end.  Choose prefer-html in Setup Config to see the HTML part of messages
+that have both.
+
+Display filters (in config.toml) can transform the text, for example to
+decrypt PGP messages.`
+
+const helpAttach = `HELP FOR THE ATTACHMENT INDEX
+
+Every part of the message.  Return views the selected one:
+
+  text      in the pager
+  HTML      as text
+  images    in the terminal, with sixel (xterm -ti vt340, foot, WezTerm,
+            mlterm, a real VT340), kitty graphics (kitty, Ghostty) or
+            iTerm2 inline images; else with the image viewer
+  others    with the system's opener (open, xdg-open)
+
+  S  save to a file     O  open with a program you type     | pipe
+
+Setup > Config: images = external opens every image outside the
+terminal; image-viewer sets the program, e.g. open -a Preview.`
+
+const helpText = `HELP FOR THE TEXT VIEWER
+
+Arrows scroll, Space and - page, W searches, < goes back.`
+
+const helpFolders = `HELP FOR THE FOLDER LIST
+
+Every account is a folder collection.  The counts show new and total
+messages where the server tells them.
+
+  Return or >  open the folder       A  add a folder
+  D            delete a folder       R  rename a folder
+  W            find a folder         ^R refresh the list and counts
+
+A click selects a folder, a second click or a double click opens it.`
+
+const helpCompose = `HELP FOR THE COMPOSER
+
+The header:  Tab or Return goes to the next field, the arrows move.
+  To, Cc, Bcc   addresses separated by commas.  Address book nicknames
+                are expanded; Tab completes a nickname or name.
+  ^T            choose addresses from the address book
+  ^R            rich headers: shows From and Bcc
+  ^J            attach a file (Tab completes the path); in the Attchmnt
+                field ^K removes the last attachment
+
+The text is a small pico.  It wraps as you type at the fill column.
+  ^A ^E    start, end of line        ^Y ^V    previous, next page
+  ^K       cut the line (repeat to cut more)   ^U   paste what was cut
+  ^J       justify the paragraph     ^W       search
+  ^R       insert a file             ^T       spell check (aspell...)
+  ^_       edit the text in your editor ($VISUAL, $EDITOR)
+
+  ^X  send     ^O  postpone (to the Drafts folder)     ^C  cancel
+
+A copy of sent mail goes to the Sent folder (not for Gmail, which keeps
+its own).  Send filters in config.toml can sign or encrypt the text.`
+
+const helpAddrBook = `HELP FOR THE ADDRESS BOOK
+
+The address book is ~/.addressbook in Pine's format, so an existing Pine
+or Alpine address book works as it is.
+
+  A  add an entry      Return or E  change it      D  delete it
+  C  compose to it     W  search                   < back
+
+An entry with more than one address is a distribution list.  From the
+composer (^T), Return or S puts the entry in the field.`
+
+const helpSetup = `HELP FOR SETUP
+
+  C  Config       general options; Return changes the selected one
+  A  Accounts     add (Gmail, Outlook, IMAP, Fastmail, iCloud, local
+                  Unix mail, Maildir),
+                  sign in with the browser, sign out, remove
+  K  Kolor        modern (colors and emoji), alpine (the classic
+                  reverse-video look), vt (real DEC terminals: ASCII and
+                  DEC line drawing, no colors, 7-bit)
+  S  Signature    edit ~/.signature
+  F  Config file  edit config.toml: display filters, send filters, hooks
+                  and key-bound commands live there
+
+Options are saved at once in ~/.config/neopine/config.toml.`
+
+const helpAccounts = `HELP FOR ACCOUNTS
+
+  A  add an account: a wizard (one question at a time), or a full form
+     with every setting. Both find the servers from the email address
+  Return  change the account: the full form
+  F  folder roles: which folders are Sent, Drafts, Trash, Archive, Junk,
+     and what D (delete) does
+  L  sign in with the browser (OAuth2: Gmail, Microsoft 365)
+  O  sign out (forget the token or the saved password)
+  C  connect again
+  D  remove the account from the config
+  V  show its folders
+
+Finding servers: known providers, the domain's autoconfig, Thunderbird's
+ISP database (this sends the domain name to thunderbird.net), MX and
+DNS SRV records, then a guess.
+
+Gmail and Microsoft 365: L opens the browser, you sign in there.
+If this NeoPine has no OAuth client built in, the wizard shows how to make
+one (once, about 10 minutes).  Or use an app password.
+
+Passwords: NeoPine asks once, then keeps the password in the system keychain
+(set keyring = false to stop that). Or set password_cmd in the config.
+
+Local (Unix mail, as Pine): INBOX is the system mailbox (/var/mail/USER
+or $MAIL). The other folders are the files in ~/mail, in any format
+Pine knows: mbox, MMDF, MBX, MIX, MH, MX, Tenex, MTX, and maildir.
+New folders are mbox (folder_format changes that). Mail goes out with
+sendmail, or an SMTP server.  A folder name that starts with / or ~ is
+that file, e.g. G ~/mbox.`
+
+const helpOAuthGuide = `HELP FOR SIGN-IN SETUP
+
+Google and Microsoft let a mail program sign in only with an OAuth
+client: an app ID that they give to the program.  Thunderbird has one
+from Mozilla.  This NeoPine was built without one, so you make your own.
+You do it once.  Nobody else sees it.
+
+  1-9  open the page of a step in the browser
+       (no browser, e.g. on a VT100: type the address on another computer)
+  C    paste the client ID (and the secret), then go on
+  <    cancel
+
+Google: the app is not verified, so at sign-in Google says "Google
+hasn't verified this app".  Push Advanced, then "Go to NeoPine".
+At most 100 different Google accounts can ever sign in with one
+client.  For you alone that is no limit.
+
+To build NeoPine with the client inside, so that nobody needs these steps,
+see docs/oauth.md.`
+
+const helpRoles = `HELP FOR FOLDER ROLES
+
+NeoPine needs to know which folders hold sent mail, drafts and deleted mail.
+It starts with what the server says (SPECIAL-USE), else it guesses from
+the folder names. Check each line.
+
+  Return  pick the folder         +  create a folder
+  -       no folder (Archive, Junk only)
+  T       what D (delete) does    A  save
+  ^C      not now (NeoPine asks again next time)
+
+What D does:
+  Move to Trash   the default. In Trash, D only marks; X removes for good.
+  Mark only       like Pine: D marks, X removes for good.
+  Remove          D removes for good at once, after a question.
+
+X always asks first and removes only the messages you see marked.
+
+Safety when mail is removed for good (X, Remove, delete folder):
+  - More than confirm-count messages (20): you type the count.
+  - A copy goes to removed/ACCOUNT/FOLDER-DATE.mbox in the NeoPine data
+    folder (~/.local/share/neopine) for keep-removed-days (30). Open it
+    with G in a local account, or in any mail program. removed.log lists
+    what was removed.
+  - Quit removes nothing, unless Setup says so: expunge-on-quit (only what
+    you marked in this session, never Trash), empty-trash-on-quit.
+  - Gmail removes mail marked deleted at once: there D asks first.
+  - trash_folder = "local:Trash" keeps deleted mail in ~/mail/Trash of the
+    local account, not on the server.`
+
+const helpAccountForm = `HELP FOR THE ACCOUNT FORM
+
+Every setting of the account, as in config.toml. Lines that do not apply
+to the account type are hidden.
+
+  Return or C  change the line (choices go round; text opens a prompt)
+  D            clear the line (back to the default)
+  F            find the servers from the email address
+  S            save, then connect
+  E            leave (asks when something changed)
+
+Finding servers: known providers, the domain's autoconfig file,
+Thunderbird's ISP database (this sends the domain name to
+thunderbird.net), MX records, DNS SRV records, then a guess.
+
+Empty folder lines are fine: after connecting, NeoPine asks you to confirm
+the folders, with what the server says.
+
+oauth_client_id shows only when this NeoPine has no OAuth client built in.
+Return on it, while empty, shows how to make one.`

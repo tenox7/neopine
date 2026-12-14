@@ -1,0 +1,25 @@
+# Stalwart 1.2 (Rust): an all-in-one mail server.
+# config.json only says where the data is. start.sh loads setup.json at the
+# first start (domain, users, listeners, folders). Port 36025 takes mail for
+# local users without a login.
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v1.2.4
+    entrypoint: ["/bin/sh", "/start.sh"]
+    command: []
+    volumes:
+      - ./start.sh:/start.sh:ro
+      - ./setup.json:/setup.json:ro
+      - ./config.json:/etc/stalwart/config.json:ro
+    # Ready when start.sh has made the users and the server runs.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/neopine-ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    ports:
+      - 127.0.0.1:36025:25 # SMTP, local users, no login
+      - 127.0.0.1:36465:465 # submission, TLS
+      - 127.0.0.1:36587:587 # submission, STARTTLS
+      - 127.0.0.1:36143:143 # IMAP, STARTTLS
+      - 127.0.0.1:36993:993 # IMAPS

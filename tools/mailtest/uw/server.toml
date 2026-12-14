@@ -1,0 +1,10 @@
+name = "UW IMAP 2007f + Exim 4"
+imap = "127.0.0.1:33993"
+smtp = "127.0.0.1:33465"
+smtp_tls = "tls"
+user = "you"
+email = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend"
+no_watch = true
+note = "Pine's own server; Unix logins (you, friend); INBOX = /var/mail/USER, folders = mbox files in home: no sub-folders under a folder (\\NoInferiors); no SPECIAL-USE or MOVE; IDLE sees new mail only in read-write folders, once a minute"

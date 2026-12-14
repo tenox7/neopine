@@ -1,0 +1,8 @@
+name = "Dovecot 2.4 + Postfix"
+imap = "127.0.0.1:31993"
+smtp = "127.0.0.1:31465"
+smtp_tls = "tls"
+user = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend@neopine.example"
+note = "SPECIAL-USE; submission relays through Postfix to LMTP"

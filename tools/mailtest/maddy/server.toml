@@ -1,0 +1,8 @@
+name = "maddy 0.9"
+imap = "127.0.0.1:39993"
+smtp = "127.0.0.1:39465"
+smtp_tls = "tls"
+user = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend@neopine.example"
+note = "all-in-one Go server (go-imap); SQLite storage; SPECIAL-USE folders made with the account"

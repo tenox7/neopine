@@ -1,0 +1,17 @@
+# UW IMAP 2007f (Pine's own server) and Exim 4 on one Debian box, as on a
+# classic Unix host. Users are Unix accounts: logins "you" and "friend".
+# Has UIDPLUS and IDLE; no SPECIAL-USE, no MOVE. Folders are mbox files:
+# a folder cannot have sub-folders (see c-client.cf).
+# Exim port 33025 takes mail for any address, without a login.
+services:
+  uw:
+    build: .
+    image: neopine-mailtest-uw
+    hostname: mail.neopine.example
+    init: true
+    ports:
+      - 127.0.0.1:33143:143
+      - 127.0.0.1:33993:993
+      - 127.0.0.1:33587:587
+      - 127.0.0.1:33465:465
+      - 127.0.0.1:33025:25

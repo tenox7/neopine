@@ -1,0 +1,8 @@
+name = "GreenMail 2.1"
+imap = "127.0.0.1:3993"
+smtp = "127.0.0.1:3465"
+smtp_tls = "tls"
+user = "you@neopine.example"
+to = "friend@neopine.example"
+to_user = "friend@neopine.example"
+note = "no SPECIAL-USE; Java test server"

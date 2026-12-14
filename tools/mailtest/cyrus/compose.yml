@@ -1,0 +1,23 @@
+# Cyrus IMAP 3.10 (Fastmail's server) with Postfix for SMTP.
+# Postfix gives the mail to Cyrus over LMTP. Postfix port 32025 also takes
+# mail for any address, without a login.
+services:
+  cyrus:
+    build: .
+    image: neopine-mailtest-cyrus
+    depends_on: [cyrus-postfix]
+    healthcheck: # ready when IMAPS answers (for up --wait)
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/993"]
+      interval: 2s
+      retries: 30
+    ports:
+      - 127.0.0.1:32143:143
+      - 127.0.0.1:32993:993
+
+  cyrus-postfix:
+    build: ./postfix
+    image: neopine-mailtest-cyrus-postfix
+    ports:
+      - 127.0.0.1:32025:25
+      - 127.0.0.1:32587:587
+      - 127.0.0.1:32465:465

@@ -1,0 +1,541 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/tenox7/neopine/internal/auth"
+	"github.com/tenox7/neopine/internal/mail"
+	"github.com/tenox7/neopine/internal/msg"
+	"github.com/tenox7/neopine/internal/term"
+)
+
+// line kinds in the viewer
+const (
+	lkBody = iota
+	lkHeader
+	lkPart
+	lkRule
+	lkSig
+	lkBoxTop // box edges: text is the whole line
+	lkBox    // a line inside a box: text is the content
+	lkImage  // pre-rendered image cells (ANSI)
+)
+
+type vline struct {
+	text  string
+	kind  int
+	name  string // header name for lkHeader
+	quote int
+	width int // inner width for lkBox
+}
+
+type linkSpan struct {
+	x0, x1 int
+	url    string
+}
+
+// ViewerScreen is Pine's MESSAGE TEXT screen.
+type ViewerScreen struct {
+	baseScreen
+	f        *Folder
+	uid      mail.UID
+	c        *cachedMsg
+	err      error
+	lines    []vline
+	width    int
+	top      int
+	height   int
+	full     bool // all headers
+	links    map[int][]linkSpan
+	allLinks []string
+	linkSel  int // selected link (Tab), -1 none
+}
+
+func newViewer(f *Folder, uid mail.UID) *ViewerScreen {
+	return &ViewerScreen{f: f, uid: uid, linkSel: -1}
+}
+
+func (s *ViewerScreen) Title() string { return "MESSAGE TEXT" }
+
+func (s *ViewerScreen) Info(a *App) string {
+	f := s.f
+	i := f.indexOf(s.uid)
+	pct := ""
+	if n := len(s.lines); n > s.height && s.height > 0 {
+		pct = fmt.Sprintf(" %d%%", min(100, (s.top+s.height)*100/n))
+	}
+	return fmt.Sprintf("Folder: %s  Message %d of %d%s", f.name, i+1, f.Count(), pct)
+}
+
+func (s *ViewerScreen) Keys(a *App) []Key {
+	keys := []Key{
+		K("?", "Help"), K("<", "MsgIndex"), K(">", "ViewAttch"), K("P", "PrevMsg"),
+		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
+		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
+		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"), K("S", "Save"),
+		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
+		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
+	}
+	return append(keys, userKeys(a, "view")...)
+}
+
+func (s *ViewerScreen) load(a *App) tea.Cmd {
+	k := msgKey{s.f.acct, s.f.name, s.uid}
+	if c, ok := msgCache[k]; ok {
+		s.c = &c
+		s.width = 0
+		return a.markSeen(s.f, s.uid)
+	}
+	return a.fetchCmd(s.f.acct, s.f.name, s.uid)
+}
+
+func (s *ViewerScreen) Update(a *App, m tea.Msg) tea.Cmd {
+	if fm, ok := m.(fetchedMsg); ok && fm.acct == s.f.acct && fm.folder == s.f.name && fm.uid == s.uid {
+		if fm.err != nil {
+			s.err = fm.err
+			return nil
+		}
+		c := cachedMsg{raw: fm.raw, parsed: fm.parsed}
+		cachePut(msgKey{fm.acct, fm.folder, fm.uid}, c)
+		s.c = &c
+		s.width = 0
+		return a.markSeen(s.f, s.uid)
+	}
+	return nil
+}
+
+func (s *ViewerScreen) goTo(a *App, delta int) tea.Cmd {
+	i := s.f.indexOf(s.uid) + delta
+	if i < 0 {
+		a.Status("Already on first message")
+		return nil
+	}
+	if i >= s.f.Count() {
+		a.Status("Already on last message")
+		return nil
+	}
+	s.f.cur = i
+	return a.viewMessage(i)
+}
+
+func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+	page := max(1, s.height-2)
+	switch k {
+	case "up", "k", "ctrl+p":
+		s.top--
+	case "down", "j", "ctrl+n", "enter":
+		if k == "enter" && s.linkSel >= 0 && s.linkSel < len(s.allLinks) {
+			return a.openURL(s.allLinks[s.linkSel]), true
+		}
+		s.top++
+	case "-", "pgup", "ctrl+y", "b":
+		s.top -= page
+	case "space", "pgdown", "ctrl+v", "+":
+		if s.top+s.height >= len(s.lines) {
+			a.Status("Already at end of message")
+		}
+		s.top += page
+	case "home", "ctrl+home":
+		s.top = 0
+	case "end", "ctrl+end":
+		s.top = len(s.lines)
+	case "n", "right":
+		return s.goTo(a, 1), true
+	case "p", "left":
+		return s.goTo(a, -1), true
+	case "<", ",", "i", "esc":
+		a.Pop()
+		if _, ok := a.top().(*IndexScreen); !ok {
+			a.showIndex()
+		}
+	case ">", "v":
+		if s.c == nil {
+			return nil, true
+		}
+		a.Push(newAttachScreen(s.f, s.c))
+	case "d", "delete":
+		i := s.f.indexOf(s.uid)
+		next := s.f.UIDAt(i + 1)
+		cmd := a.deleteMsgs(s.f, []mail.UID{s.uid}, false)
+		if a.prompt != nil {
+			return cmd, true // a question comes first
+		}
+		if j := s.f.indexOf(next); next != 0 && j >= 0 {
+			return tea.Batch(cmd, a.viewMessage(j)), true
+		}
+		if s.f.indexOf(s.uid) < 0 {
+			a.Pop() // the message moved away and was the last one
+		}
+		return cmd, true
+	case "u":
+		return a.setFlag([]mail.UID{s.uid}, mail.FlagDeleted, false, false), true
+	case "*":
+		on := !s.f.Flags(s.uid).Has(mail.FlagFlagged)
+		return a.setFlag([]mail.UID{s.uid}, mail.FlagFlagged, on, false), true
+	case "r":
+		return a.replyTo(s.f, s.uid), true
+	case "f":
+		return a.forward(s.f, s.uid), true
+	case "s":
+		return a.saveTo(s.f, []mail.UID{s.uid}, true), true
+	case "e":
+		return a.export(s.f, s.uid), true
+	case "|":
+		return a.pipe(s.f, s.uid), true
+	case "h":
+		s.full = !s.full
+		s.width = 0
+	case "t":
+		if s.c != nil {
+			return a.takeAddr(&mail.Envelope{From: s.c.parsed.From}), true
+		}
+	case "w", "/", "ctrl+w":
+		a.Input("Word to search for: ", "", func(a *App, v string) tea.Cmd {
+			s.search(a, v)
+			return nil
+		})
+	case "tab":
+		if len(s.allLinks) == 0 {
+			a.Status("No links in this message")
+			return nil, true
+		}
+		s.linkSel = (s.linkSel + 1) % len(s.allLinks)
+		s.showLink(a)
+	case "shift+tab":
+		if len(s.allLinks) > 0 {
+			s.linkSel = (s.linkSel - 1 + len(s.allLinks)) % len(s.allLinks)
+			s.showLink(a)
+		}
+	default:
+		if cmd, ok := a.runUserCommand(k); ok {
+			return cmd, true
+		}
+		return nil, false
+	}
+	s.clamp()
+	return nil, true
+}
+
+func (s *ViewerScreen) showLink(a *App) {
+	url := s.allLinks[s.linkSel]
+	for row, spans := range s.links {
+		for _, sp := range spans {
+			if sp.url == url && (row < s.top || row >= s.top+s.height) {
+				s.top = row - s.height/2
+				s.clamp()
+			}
+		}
+	}
+	a.Status("Link %d of %d: %s  (Enter opens)", s.linkSel+1, len(s.allLinks), url)
+}
+
+func (s *ViewerScreen) search(a *App, word string) {
+	word = strings.ToLower(strings.TrimSpace(word))
+	if word == "" {
+		return
+	}
+	for k := 1; k <= len(s.lines); k++ {
+		i := (s.top + k) % len(s.lines)
+		if strings.Contains(strings.ToLower(msg.StripStyle(s.lines[i].text)), word) {
+			s.top = i
+			s.clamp()
+			return
+		}
+	}
+	a.Status("%q not found", word)
+}
+
+func (s *ViewerScreen) clamp() {
+	s.top = min(s.top, len(s.lines)-s.height)
+	s.top = max(0, s.top)
+}
+
+func (s *ViewerScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
+	switch ev.Kind {
+	case MouseWheelUp:
+		s.top -= 3
+	case MouseWheelDown:
+		s.top += 3
+	case MouseClick, MouseDouble:
+		for _, sp := range s.links[s.top+ev.Y] {
+			if ev.X >= sp.x0 && ev.X < sp.x1 {
+				return a.openURL(sp.url)
+			}
+		}
+		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkPart {
+			if s.c != nil {
+				a.Push(newAttachScreen(s.f, s.c))
+			}
+		}
+	}
+	s.clamp()
+	return nil
+}
+
+// openURL opens a link: mailto starts the composer, others the browser.
+func (a *App) openURL(u string) tea.Cmd {
+	if strings.HasPrefix(strings.ToLower(u), "mailto:") {
+		to := u[7:]
+		subj := ""
+		if i := strings.IndexByte(to, '?'); i >= 0 {
+			q := to[i+1:]
+			to = to[:i]
+			for _, kv := range strings.Split(q, "&") {
+				if strings.HasPrefix(strings.ToLower(kv), "subject=") {
+					subj = strings.ReplaceAll(kv[8:], "%20", " ")
+				}
+			}
+		}
+		return a.Compose(&msg.Draft{To: parseAddrs(to), Subject: subj}, nil)
+	}
+	browser := a.cfg.General.BrowserCommand
+	a.Status("Opening %s", u)
+	return func() tea.Msg {
+		if err := auth.OpenBrowser(u, browser); err != nil {
+			return execDoneMsg{err: err}
+		}
+		return nil
+	}
+}
+
+// build lays the message out for a width.
+func (s *ViewerScreen) build(a *App, w int) {
+	s.width = w
+	s.lines = nil
+	if s.c == nil {
+		return
+	}
+	p := s.c.parsed
+	add := func(kind int, text string) { s.lines = append(s.lines, vline{kind: kind, text: text}) }
+	hdr := func(name, value string) {
+		if value == "" {
+			return
+		}
+		first := true
+		for _, l := range msg.WrapLine(name+": "+value, w-1) {
+			if !first {
+				l = "    " + l
+			}
+			s.lines = append(s.lines, vline{kind: lkHeader, text: l, name: map[bool]string{true: name}[first]})
+			first = false
+		}
+	}
+	if s.full {
+		for _, l := range strings.Split(strings.TrimRight(p.RawHeader(), "\n"), "\n") {
+			name := ""
+			if i := strings.Index(l, ":"); i > 0 {
+				name = l[:i]
+			}
+			for j, wl := range msg.WrapLine(l, w-1) {
+				if j > 0 {
+					wl, name = "    "+wl, ""
+				}
+				s.lines = append(s.lines, vline{kind: lkHeader, text: wl, name: name})
+			}
+		}
+	} else {
+		if !p.Date.IsZero() {
+			hdr("Date", p.Date.Local().Format("Mon, 2 Jan 2006 15:04:05 -0700"))
+		}
+		hdr("From", mail.FormatDisplay(p.From))
+		if len(p.ReplyTo) > 0 && mail.FormatDisplay(p.ReplyTo) != mail.FormatDisplay(p.From) {
+			hdr("Reply-To", mail.FormatDisplay(p.ReplyTo))
+		}
+		hdr("To", mail.FormatDisplay(p.To))
+		hdr("Cc", mail.FormatDisplay(p.Cc))
+		hdr("Subject", p.Subject)
+	}
+	add(lkBody, "")
+	if len(p.Attachments) > 0 {
+		var rows []string
+		if p.Body != nil {
+			lines := strings.Count(p.Text, "\n") + 1
+			rows = append(rows, fmt.Sprintf("%-4s Shown  %6d lines  Text", p.Body.ID, lines))
+		}
+		for _, at := range p.Attachments {
+			rows = append(rows, fmt.Sprintf("%-4s OK     %11s  %s", at.ID, humanSize(int64(len(at.Body))), describePart(at)))
+		}
+		s.box(a, "Parts/Attachments", rows, w)
+		add(lkBody, "")
+	}
+	quote := 0
+	sig := false
+	body := p.Text
+	if p.Styled != "" {
+		body = p.Styled
+	}
+	for _, raw := range strings.Split(body, "\n") {
+		plain := msg.StripStyle(raw)
+		if plain == "-- " || plain == "--" {
+			sig = true
+		}
+		quote = msg.QuoteDepth(plain)
+		for _, l := range msg.WrapLine(strings.ReplaceAll(raw, "\t", "        "), w-1) {
+			kind := lkBody
+			if sig {
+				kind = lkSig
+			}
+			s.lines = append(s.lines, vline{kind: kind, text: l, quote: quote})
+		}
+	}
+	for len(s.lines) > 0 && strings.TrimSpace(msg.StripStyle(s.lines[len(s.lines)-1].text)) == "" {
+		s.lines = s.lines[:len(s.lines)-1]
+	}
+	s.thumbnails(a, w)
+	s.allLinks = p.Links
+	if len(s.allLinks) == 0 {
+		s.allLinks = msg.FindLinks(p.Text)
+	}
+}
+
+// box adds a line-drawn box (DEC line drawing on a VT terminal).
+func (s *ViewerScreen) box(a *App, title string, rows []string, w int) {
+	b := a.th.Border
+	inner := msg.Width(title) + 2
+	for _, r := range rows {
+		inner = max(inner, msg.Width(a.th.T(r)))
+	}
+	inner = min(inner, max(10, w-6))
+	top := "  " + b.TopLeft + b.Top + " " + title + " " + strings.Repeat(b.Top, max(0, inner-msg.Width(title)-1)) + b.TopRight
+	s.lines = append(s.lines, vline{kind: lkBoxTop, text: top})
+	for _, r := range rows {
+		s.lines = append(s.lines, vline{kind: lkBox, text: r, width: inner})
+	}
+	s.lines = append(s.lines, vline{kind: lkBoxTop, text: "  " + b.BottomLeft + strings.Repeat(b.Bottom, inner+2) + b.BottomRight})
+}
+
+// thumbnails adds small pictures of the image attachments, drawn with
+// colored half blocks, after the text.
+func (s *ViewerScreen) thumbnails(a *App, w int) {
+	if a.th.VT || !a.th.Color || w < 20 {
+		return
+	}
+	for _, at := range s.c.parsed.Attachments {
+		if !at.IsImage() {
+			continue
+		}
+		img, _, err := term.DecodeImage(at.Body)
+		if err != nil {
+			continue
+		}
+		b := img.Bounds()
+		how := "shows it full size"
+		if a.imageProto == "" {
+			how = "opens it in " + a.viewerFor(true)
+		}
+		s.lines = append(s.lines, vline{kind: lkBody}, vline{kind: lkPart,
+			text: fmt.Sprintf("  [ %s  %dx%d  -  V then Return %s ]", at.Name(), b.Dx(), b.Dy(), how)})
+		for _, l := range term.HalfBlocks(img, min(48, w-4), 14) {
+			s.lines = append(s.lines, vline{kind: lkImage, text: "  " + l})
+		}
+	}
+}
+
+func describePart(p *msg.Part) string {
+	t := p.Type
+	kind := strings.ToUpper(t[:1]) + t[1:strings.IndexByte(t+"/", '/')]
+	sub := strings.ToUpper(t[strings.IndexByte(t+"/", '/')+1:])
+	desc := kind
+	if sub != "" {
+		desc += "/" + sub
+	}
+	if n := p.Name(); n != "" {
+		desc += fmt.Sprintf(", %q", n)
+	}
+	return desc
+}
+
+func (s *ViewerScreen) View(a *App, w, h int) []string {
+	s.height = h
+	th := a.th
+	if s.err != nil {
+		return []string{"", "  " + th.Error.Render(th.T("Cannot fetch message: "+s.err.Error()))}
+	}
+	if s.c == nil {
+		return []string{"", centered("[Fetching message...]", w)}
+	}
+	if s.width != w {
+		s.build(a, w)
+	}
+	s.clamp()
+	s.links = map[int][]linkSpan{}
+	var sel string
+	if s.linkSel >= 0 && s.linkSel < len(s.allLinks) {
+		sel = s.allLinks[s.linkSel]
+	}
+	out := make([]string, 0, h)
+	for i := s.top; i < min(len(s.lines), s.top+h); i++ {
+		out = append(out, s.renderLine(a, i, sel))
+	}
+	return out
+}
+
+func (s *ViewerScreen) renderLine(a *App, row int, selLink string) string {
+	th := a.th
+	l := s.lines[row]
+	text := th.T(l.text)
+	switch l.kind {
+	case lkHeader:
+		if l.name != "" && strings.HasPrefix(text, l.name+":") {
+			return th.HeaderName.Render(l.name+":") + th.HeaderValue.Render(text[len(l.name)+1:])
+		}
+		return th.HeaderValue.Render(text)
+	case lkPart:
+		return th.Section.Render(text)
+	case lkRule, lkBoxTop:
+		return th.Rule.Render(text)
+	case lkBox:
+		b := th.Border
+		return "  " + th.Rule.Render(b.Left) + " " + th.Section.Render(msg.Pad(text, l.width)) + " " + th.Rule.Render(b.Right)
+	case lkImage:
+		return l.text
+	case lkSig:
+		return th.Signature.Render(text)
+	}
+	base := th.QuoteStyle(l.quote)
+	var b strings.Builder
+	x := 0
+	for _, r := range msg.StyleRuns(l.text) {
+		t := th.T(r.Text)
+		s.renderRun(a, &b, row, x, t, th.RunStyle(base, r.Style), selLink)
+		x += msg.Width(t)
+	}
+	return b.String()
+}
+
+// renderRun draws text in one style, with its links, from column x.
+func (s *ViewerScreen) renderRun(a *App, b *strings.Builder, row, x int, text string, st lipgloss.Style, selLink string) {
+	th := a.th
+	spans := msg.LinkSpans(text)
+	if len(spans) == 0 {
+		b.WriteString(st.Render(text))
+		return
+	}
+	last := 0
+	for _, sp := range spans {
+		url := text[sp[0]:sp[1]]
+		if strings.HasPrefix(strings.ToLower(url), "www.") {
+			url = "http://" + url
+		}
+		b.WriteString(st.Render(text[last:sp[0]]))
+		x0 := x + msg.Width(text[:sp[0]])
+		x1 := x0 + msg.Width(text[sp[0]:sp[1]])
+		s.links[row-s.top] = append(s.links[row-s.top], linkSpan{x0, x1, url})
+		ls := th.Link
+		if !th.VT {
+			ls = ls.Hyperlink(url)
+		}
+		if url == selLink {
+			ls = ls.Reverse(true)
+		}
+		b.WriteString(ls.Render(text[sp[0]:sp[1]]))
+		last = sp[1]
+	}
+	b.WriteString(st.Render(text[last:]))
+}
+
+func (s *ViewerScreen) Help() string { return helpViewer }

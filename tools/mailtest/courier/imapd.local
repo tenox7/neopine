@@ -1,0 +1,5 @@
+
+# NeoPine test setup, added to the end of /etc/courier/imapd.
+# Keep mail in Trash. The default (Trash:7) removes mail older than 7 days
+# at every login.
+IMAP_EMPTYTRASH=

@@ -1,0 +1,112 @@
+# NeoPine config: ~/.config/neopine/config.toml (or $NEOPINE_CONFIG_DIR/config.toml)
+# Setup (S) changes most of this from inside NeoPine.
+
+[general]
+personal_name = "Your Name"
+ui = "auto"                 # auto | modern | alpine | vt
+images = "auto"             # auto | sixel | kitty | iterm | external (image_viewer, not the terminal)
+# image_viewer = "open -a Preview"   # opens images (default: open, xdg-open)
+# browser = "open -a Safari"         # opens web links (default: open, xdg-open)
+charset = "auto"            # auto (the locale) | utf-8 | ascii | latin1 | iso-8859-2 | koi8-r | cp437...
+html = "prefer-text"        # text | prefer-text | prefer-html
+fill_column = 72
+check_interval = 120        # seconds
+# What D (delete) does. Nothing is removed for good without a question.
+#   trash  = move to the Trash folder (default). In Trash, D marks; X removes.
+#   mark   = mark deleted, like Pine; X removes.
+#   remove = remove for good at once, after a question.
+# On Gmail, D asks first where it would only mark: Gmail removes marked mail at once.
+delete_model = "trash"
+expunge_on_quit = "no"      # no | ask | yes: only mail marked deleted in this session, never Trash
+empty_trash_on_quit = "no"  # no | ask | yes: remove everything in Trash at quit
+confirm_count = 20          # to remove more than this for good, you type the count
+keep_removed = true         # before mail is removed for good, keep a copy (~/.local/share/neopine/removed)
+keep_removed_days = 30      # -1 = for ever
+keyring = true              # keep typed passwords in the system keychain
+cache = true                # keep IMAP mail on disk: fast start, offline reading
+# editor = "vim"            # ^_ in the composer. Default: $VISUAL, $EDITOR
+# address_book = "~/.addressbook"   # Alpine format
+
+# Easier: S, A in NeoPine. Give the email address; NeoPine finds the servers and
+# asks you to confirm the Sent, Drafts and Trash folders.
+
+# Gmail: sign in with the browser (OAuth). L in Accounts opens it.
+# A NeoPine built without a Google client (docs/oauth.md) also needs
+# oauth_client_id and oauth_client_secret here.
+[[account]]
+type = "gmail"
+email = "you@gmail.com"
+
+# Microsoft 365 / Outlook.com: sign in with the browser, the same way.
+# [[account]]
+# type = "outlook"
+# email = "you@example.com"
+# oauth_tenant = "common"
+
+# Any IMAP and SMTP server. Without password or password_cmd NeoPine asks.
+[[account]]
+name = "work"
+type = "imap"
+email = "you@example.com"
+imap = "mail.example.com:993"       # 993 = TLS, 143 = STARTTLS
+smtp = "mail.example.com:587"
+password_cmd = "pass mail/work"
+# The special folders. Empty: NeoPine asks once, with what the server says.
+sent_folder = "Sent"
+drafts_folder = "Drafts"
+trash_folder = "Trash"             # "local:Trash" = ~/mail/Trash of the local account, not on the server
+# archive_folder = "Archive"
+# junk_folder = "Junk"
+# delete_model = "mark"             # this account only
+# empty_trash_on_quit = "ask"       # this account only
+# watch_folders = ["Lists/alerts"]  # also tell about new mail here
+
+# Local Unix mail, as Pine: INBOX is the system mailbox, the other folders
+# are the files in ~/mail (mbox, MMDF, MBX, MIX, MH, MX, Tenex, MTX or
+# maildir: NeoPine finds the format of each). Sent with sendmail.
+# [[account]]
+# type = "local"
+# inbox_path = "/var/mail/you"      # empty: $MAIL, else /var/mail/USER
+# path = "~/mail"                   # Pine's folder collection
+# folder_format = "mbox"            # format of new folders
+# Defaults: email = you@host, sendmail = "/usr/sbin/sendmail -oi",
+# sent-mail, postponed-msgs, Trash, saved-messages.
+
+# A local Maildir, sent with sendmail.
+# [[account]]
+# type = "maildir"
+# email = "me@localhost"
+# path = "~/Maildir"
+# sendmail = "/usr/sbin/sendmail -t -i"
+
+# Run a program over message text that matches (Alpine display-filters).
+[[display_filter]]
+match = "-----BEGIN PGP"
+command = "gpg --decrypt 2>/dev/null"
+
+# Offered when you send (Alpine sending-filters).
+[[send_filter]]
+name = "sign"
+command = "gpg --clearsign"
+
+# Events: startup, quit, new_mail, sent. Programs get NEOPINE_* variables:
+# NEOPINE_EVENT, NEOPINE_ACCOUNT, NEOPINE_FOLDER, NEOPINE_COUNT, NEOPINE_FROM, NEOPINE_SUBJECT, NEOPINE_MESSAGE_ID.
+[[hook]]
+event = "new_mail"
+command = 'osascript -e "display notification \"$NEOPINE_COUNT new\" with title \"neopine\""'
+
+# Bind a key to a program. pipe = message on stdin.
+# interactive = the program gets the terminal (message in $NEOPINE_FILE).
+[[command]]
+key = "B"
+context = "view"            # index | view | any
+label = "Spam"
+command = "spamc -L spam"
+pipe = true
+
+[[command]]
+key = "K"
+context = "any"
+label = "Less"
+command = 'less "$NEOPINE_FILE"'
+interactive = true
