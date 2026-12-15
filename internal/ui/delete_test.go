@@ -133,6 +133,12 @@ func (ta *testApp) key(k string) {
 		code = tea.KeyEnter
 	case "home":
 		code = tea.KeyHome
+	case "end":
+		code = tea.KeyEnd
+	case "tab":
+		code = tea.KeyTab
+	case "down":
+		code = tea.KeyDown
 	}
 	km := tea.KeyPressMsg{Code: code}
 	if len(k) == 1 {

@@ -16,9 +16,7 @@ func FindLinks(text string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, l := range linkRE.FindAllString(text, -1) {
-		if strings.HasPrefix(strings.ToLower(l), "www.") {
-			l = "http://" + l
-		}
+		l = linkURL(l)
 		if !seen[l] {
 			seen[l] = true
 			out = append(out, l)
@@ -26,9 +24,6 @@ func FindLinks(text string) []string {
 	}
 	return out
 }
-
-// LinkSpans returns the byte ranges of URLs in a line, for highlighting.
-func LinkSpans(line string) [][]int { return linkRE.FindAllStringIndex(line, -1) }
 
 // HTMLToText renders HTML as plain text, the way a text browser would:
 // paragraphs, lists, quotes and tables become text, links are numbered and

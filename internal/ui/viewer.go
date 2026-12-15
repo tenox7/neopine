@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,9 +31,19 @@ type vline struct {
 	kind  int
 	name  string // header name for lkHeader
 	quote int
-	width int // inner width for lkBox
+	width int     // inner width for lkBox
+	links []vlink // links in a text line
 }
 
+// vlink is a link in a line, or the part of a long link that the line
+// shows. Each part opens the whole link.
+type vlink struct {
+	text string // as the line shows it
+	url  string // the whole link
+	id   string // the same for all parts of one link; "" = one part
+}
+
+// linkSpan is a link on the screen: the cells of a line that open it.
 type linkSpan struct {
 	x0, x1 int
 	url    string
@@ -49,8 +60,8 @@ type ViewerScreen struct {
 	width    int
 	top      int
 	height   int
-	full     bool // all headers
-	links    map[int][]linkSpan
+	full     bool               // all headers
+	links    map[int][]linkSpan // by line (index of lines), the lines drawn last
 	allLinks []string
 	linkSel  int // selected link (Tab), -1 none
 }
@@ -230,13 +241,15 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 
 func (s *ViewerScreen) showLink(a *App) {
 	url := s.allLinks[s.linkSel]
-	for row, spans := range s.links {
-		for _, sp := range spans {
-			if sp.url == url && (row < s.top || row >= s.top+s.height) {
-				s.top = row - s.height/2
-				s.clamp()
-			}
+	for row, l := range s.lines {
+		if !slices.ContainsFunc(l.links, func(v vlink) bool { return v.url == url }) {
+			continue
 		}
+		if row < s.top || row >= s.top+s.height {
+			s.top = row - s.height/2
+			s.clamp()
+		}
+		break
 	}
 	a.Status("Link %d of %d: %s  (Enter opens)", s.linkSel+1, len(s.allLinks), url)
 }
@@ -376,18 +389,29 @@ func (s *ViewerScreen) build(a *App, w int) {
 	if p.Styled != "" {
 		body = p.Styled
 	}
-	for _, raw := range strings.Split(body, "\n") {
+	for n, raw := range strings.Split(body, "\n") {
 		plain := msg.StripStyle(raw)
 		if plain == "-- " || plain == "--" {
 			sig = true
 		}
 		quote = msg.QuoteDepth(plain)
-		for _, l := range msg.WrapLine(strings.ReplaceAll(raw, "\t", "        "), w-1) {
-			kind := lkBody
-			if sig {
-				kind = lkSig
+		kind := lkBody
+		if sig {
+			kind = lkSig
+		}
+		lines, links := msg.WrapLinks(strings.ReplaceAll(raw, "\t", "        "), w-1)
+		for i, l := range lines {
+			v := vline{kind: kind, text: l, quote: quote}
+			if links != nil {
+				for _, p := range links[i] {
+					id := ""
+					if p.Cut {
+						id = fmt.Sprintf("%d.%d", n, p.N)
+					}
+					v.links = append(v.links, vlink{text: p.Text, url: p.URL, id: id})
+				}
 			}
-			s.lines = append(s.lines, vline{kind: kind, text: l, quote: quote})
+			s.lines = append(s.lines, v)
 		}
 	}
 	for len(s.lines) > 0 && strings.TrimSpace(msg.StripStyle(s.lines[len(s.lines)-1].text)) == "" {
@@ -501,49 +525,54 @@ func (s *ViewerScreen) renderLine(a *App, row int, selLink string) string {
 		return "  " + th.Rule.Render(b.Left) + " " + th.Section.Render(msg.Pad(text, l.width)) + " " + th.Rule.Render(b.Right)
 	case lkImage:
 		return l.text
-	case lkSig:
-		return th.Signature.Render(text)
 	}
 	base := th.QuoteStyle(l.quote)
+	if l.kind == lkSig {
+		base = th.Signature
+	}
 	var b strings.Builder
-	x := 0
+	x, links := 0, l.links
 	for _, r := range msg.StyleRuns(l.text) {
 		t := th.T(r.Text)
-		s.renderRun(a, &b, row, x, t, th.RunStyle(base, r.Style), selLink)
+		links = s.renderRun(a, &b, row, x, t, th.RunStyle(base, r.Style), selLink, links)
 		x += msg.Width(t)
 	}
 	return b.String()
 }
 
-// renderRun draws text in one style, with its links, from column x.
-func (s *ViewerScreen) renderRun(a *App, b *strings.Builder, row, x int, text string, st lipgloss.Style, selLink string) {
+// renderRun draws text in one style, with its links, from column x. It
+// returns the links of the line that come after this text.
+func (s *ViewerScreen) renderRun(a *App, b *strings.Builder, row, x int, text string, st lipgloss.Style, selLink string, links []vlink) []vlink {
 	th := a.th
-	spans := msg.LinkSpans(text)
-	if len(spans) == 0 {
-		b.WriteString(st.Render(text))
-		return
-	}
 	last := 0
-	for _, sp := range spans {
-		url := text[sp[0]:sp[1]]
-		if strings.HasPrefix(strings.ToLower(url), "www.") {
-			url = "http://" + url
+	for n := 0; n < len(links); n++ {
+		l := links[n]
+		part := th.T(l.text)
+		i := strings.Index(text[last:], part)
+		if part == "" || i < 0 {
+			continue // in a later run
 		}
-		b.WriteString(st.Render(text[last:sp[0]]))
-		x0 := x + msg.Width(text[:sp[0]])
-		x1 := x0 + msg.Width(text[sp[0]:sp[1]])
-		s.links[row-s.top] = append(s.links[row-s.top], linkSpan{x0, x1, url})
+		i += last
+		b.WriteString(st.Render(text[last:i]))
+		x0 := x + msg.Width(text[:i])
+		s.links[row] = append(s.links[row], linkSpan{x0, x0 + msg.Width(part), l.url})
 		ls := th.Link
-		if !th.VT {
-			ls = ls.Hyperlink(url)
+		switch {
+		case th.VT:
+		case l.id != "":
+			ls = ls.Hyperlink(l.url, "id="+l.id) // the terminal joins the parts
+		default:
+			ls = ls.Hyperlink(l.url)
 		}
-		if url == selLink {
+		if l.url == selLink {
 			ls = ls.Reverse(true)
 		}
-		b.WriteString(ls.Render(text[sp[0]:sp[1]]))
-		last = sp[1]
+		b.WriteString(ls.Render(part))
+		last = i + len(part)
+		links, n = links[n+1:], -1
 	}
 	b.WriteString(st.Render(text[last:]))
+	return links
 }
 
 func (s *ViewerScreen) Help() string { return helpViewer }
