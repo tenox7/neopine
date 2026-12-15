@@ -175,6 +175,8 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 	if vt != nil {
 		os.Stdout.WriteString(vt.Reset() + "\x1b[H\x1b[2J")
 	}
+	// Pictures NeoPine gave to the terminal (kitty) are freed there.
+	os.Stdout.WriteString(app.ImageCleanup())
 	// The program ended without Q (a signal, a lost terminal) while D or
 	// S moves still waited (undo_seconds): try them once. What does not
 	// move stays in its folder. After a panic nothing is tried.

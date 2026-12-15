@@ -20,6 +20,11 @@ type Caps struct {
 	Sixel bool // DEC sixel graphics
 	Kitty bool // kitty graphics protocol
 	ITerm bool // iTerm2 inline images
+	// Placeholders: kitty Unicode placeholders, which put a picture in
+	// the text (kitty 0.28, Ghostty). Other terminals with the kitty
+	// protocol do not have them.
+	Placeholders bool
+	Tmux         bool // inside tmux or screen: escape codes need a wrapper
 
 	CellW, CellH int // character cell size in pixels, 0 when unknown
 }
@@ -40,9 +45,13 @@ func detect(getenv func(string) string) Caps {
 		c.VT = true
 	}
 	prog := strings.ToLower(c.Program)
+	c.Tmux = getenv("TMUX") != "" || strings.HasPrefix(t, "tmux") || strings.HasPrefix(t, "screen")
 	switch {
 	case strings.Contains(t, "kitty") || getenv("KITTY_WINDOW_ID") != "" || prog == "ghostty" || strings.Contains(t, "ghostty"):
 		c.Kitty = true
+		// tmux gives the picture to the terminal only with
+		// allow-passthrough on: not used there unless images = "kitty".
+		c.Placeholders = !c.Tmux
 	case prog == "iterm.app" || prog == "wezterm" || getenv("LC_TERMINAL") == "iTerm2":
 		c.ITerm = true
 	}
@@ -118,6 +127,23 @@ func (c *Caps) parseDA1(reply string) {
 			c.Sixel = true
 		}
 	}
+}
+
+// InlineKitty reports whether pictures go in the message text as kitty
+// Unicode placeholders. pref is the "images" setting. That setting is
+// about the full-size view of one picture (BestImage), so "external"
+// and "off" do not turn the placeholders off: a user who opens pictures
+// in another program still wants sharp ones in the text. "kitty" asks
+// for them on any terminal (tmux). "sixel" and "iterm" say that the
+// terminal is not kitty.
+func (c Caps) InlineKitty(pref string) bool {
+	switch pref {
+	case "kitty":
+		return true
+	case "sixel", "iterm":
+		return false
+	}
+	return c.Placeholders
 }
 
 // BestImage returns the image protocol to use: sixel, kitty, iterm or "".

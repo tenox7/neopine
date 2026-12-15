@@ -93,6 +93,18 @@ Links:    Tab and Shift+Tab select links, Return opens the selected one;
           a click opens a link.  mailto: links start the composer.
           Web links open with the "browser" command in Setup > Config
           (default: open on macOS, xdg-open on Linux).
+Pictures: the pictures of an HTML message show in the text: the real
+          pictures in kitty and Ghostty, coarse ones made of colored
+          blocks in other terminals.
+          One pixel of a picture is one pixel of the screen: sharp,
+          and small on a screen with many pixels.  ] makes the
+          pictures larger, [ smaller.  Setup > Config: image-zoom
+          is the size at the start, in percent.
+          Pictures on the web load when
+          you open the message: a load tells the sender that you read
+          the mail.  Setup > Config: web-images = ask loads them only
+          when you press Y, never loads none.  Y tries again the
+          pictures that did not load.
 
 HTML-only messages are shown as text, with the links numbered at the
 end.  Choose prefer-html in Setup Config to see the HTML part of messages

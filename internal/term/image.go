@@ -140,7 +140,72 @@ func Fit(img image.Image, maxW, maxH int) image.Image {
 		return img
 	}
 	scale := min(float64(maxW)/float64(w), float64(maxH)/float64(h))
-	nw, nh := max(1, min(maxW, int(float64(w)*scale))), max(1, min(maxH, int(float64(h)*scale)))
+	return shrink(img, max(1, min(maxW, int(float64(w)*scale))), max(1, min(maxH, int(float64(h)*scale))))
+}
+
+// maxScalePixels is the largest picture Scale makes (as a screen of
+// 8192x4096 pixels).
+const maxScalePixels = 1 << 25
+
+// Scale returns img as a picture of w x h pixels: the aspect ratio is
+// the caller's. Smaller: the source pixels under each target pixel are
+// averaged. Larger: the pixels between are blended (bilinear). It
+// returns img itself when it has that size already, and nil for a size
+// that is not possible.
+func Scale(img image.Image, w, h int) image.Image {
+	b := img.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw <= 0 || sh <= 0 || w <= 0 || h <= 0 || w > maxScalePixels/h {
+		return nil
+	}
+	if sw == w && sh == h {
+		return img
+	}
+	// First down, where a side gets smaller: the work after it is on a
+	// picture that is not larger than the result.
+	if dw, dh := min(w, sw), min(h, sh); dw != sw || dh != sh {
+		img = shrink(img, dw, dh)
+		if dw == w && dh == h {
+			return img
+		}
+		b = img.Bounds()
+		sw, sh = dw, dh
+	}
+	src, ok := img.(*image.RGBA)
+	if !ok || b.Min != (image.Point{}) {
+		src = image.NewRGBA(image.Rect(0, 0, sw, sh))
+		draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	// The place in the source of the middle of each target pixel, in
+	// 1/256 of a pixel.
+	place := func(i, n, sn int) (int, int, uint32) {
+		p := ((2*i+1)*sn*256/n - 256) / 2
+		p = max(0, min(p, (sn-1)*256))
+		return p >> 8, min(p>>8+1, sn-1), uint32(p & 255)
+	}
+	for y := 0; y < h; y++ {
+		y0, y1, fy := place(y, h, sh)
+		for x := 0; x < w; x++ {
+			x0, x1, fx := place(x, w, sw)
+			a, bb := src.Pix[src.PixOffset(x0, y0):], src.Pix[src.PixOffset(x1, y0):]
+			c, d := src.Pix[src.PixOffset(x0, y1):], src.Pix[src.PixOffset(x1, y1):]
+			o := dst.Pix[dst.PixOffset(x, y):]
+			for k := 0; k < 4; k++ {
+				top := uint32(a[k])*(256-fx) + uint32(bb[k])*fx
+				bot := uint32(c[k])*(256-fx) + uint32(d[k])*fx
+				o[k] = uint8((top*(256-fy) + bot*fy + 1<<15) >> 16)
+			}
+		}
+	}
+	return dst
+}
+
+// shrink makes img nw x nh pixels, neither side larger than it is, by
+// averaging the source pixels under each target pixel.
+func shrink(img image.Image, nw, nh int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
 	// Convert only the source rows of one target row at a time: a copy
 	// of a big photo in RGBA would take hundreds of megabytes.
 	strip := image.NewRGBA(image.Rect(0, 0, w, (h+nh-1)/nh+1))

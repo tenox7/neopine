@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -57,15 +58,23 @@ type General struct {
 	// 30; -1 = for ever).
 	KeepRemoved     *bool  `toml:"keep_removed"`
 	KeepRemovedDays int    `toml:"keep_removed_days"`
-	Keyring         *bool  `toml:"keyring"`        // keep typed passwords in the system keychain (default on)
-	Cache           *bool  `toml:"cache"`          // keep IMAP mail on disk for speed and offline reading (default on)
-	ShowHTML        string `toml:"html"`           // text | prefer-text | prefer-html
-	BrowserCommand  string `toml:"browser"`        // opens URLs and OAuth pages
-	ImageViewer     string `toml:"image_viewer"`   // opens images, e.g. "open -a Preview"; default: the system's opener
-	DateFormat      string `toml:"date_format"`    // index date format, Go layout
-	SortOrder       string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
-	InitialScreen   string `toml:"initial_screen"` // main | index | folders
-	Debug           string `toml:"debug_log"`      // file for protocol debug logs
+	Keyring         *bool  `toml:"keyring"`      // keep typed passwords in the system keychain (default on)
+	Cache           *bool  `toml:"cache"`        // keep IMAP mail on disk for speed and offline reading (default on)
+	ShowHTML        string `toml:"html"`         // text | prefer-text | prefer-html
+	BrowserCommand  string `toml:"browser"`      // opens URLs and OAuth pages
+	ImageViewer     string `toml:"image_viewer"` // opens images, e.g. "open -a Preview"; default: the system's opener
+	// WebImages: pictures of HTML mail that are on the web. Loading one
+	// tells its server that the mail was read. always (default) | ask (a
+	// key loads those of the open message) | never.
+	WebImages string `toml:"web_images"`
+	// ImageZoom: the size of the pictures in the message text, in
+	// percent. 100 (default): one pixel of the picture is one pixel of
+	// the screen. The [ and ] keys change it while NeoPine runs.
+	ImageZoom     int    `toml:"image_zoom"`
+	DateFormat    string `toml:"date_format"`    // index date format, Go layout
+	SortOrder     string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
+	InitialScreen string `toml:"initial_screen"` // main | index | folders
+	Debug         string `toml:"debug_log"`      // file for protocol debug logs
 }
 
 // ThemeOverride lets the user recolor the selected theme. Values are hex
@@ -275,6 +284,15 @@ func (c *Config) Save() error {
 	return os.Rename(tmp, path)
 }
 
+// The limits of image_zoom, in percent.
+const (
+	MinImageZoom = 25
+	MaxImageZoom = 400
+)
+
+// WebImageModes are the values of web_images.
+var WebImageModes = []string{"always", "ask", "never"}
+
 func (c *Config) applyDefaults() {
 	g := &c.General
 	if g.UI == "" {
@@ -283,6 +301,13 @@ func (c *Config) applyDefaults() {
 	if g.Images == "" {
 		g.Images = "auto"
 	}
+	if !slices.Contains(WebImageModes, g.WebImages) {
+		g.WebImages = "always"
+	}
+	if g.ImageZoom == 0 {
+		g.ImageZoom = 100
+	}
+	g.ImageZoom = max(MinImageZoom, min(g.ImageZoom, MaxImageZoom))
 	if g.FillColumn <= 0 {
 		g.FillColumn = 72
 	}

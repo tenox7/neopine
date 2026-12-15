@@ -16,7 +16,7 @@ A terminal email client that looks and works like Pine and Alpine, written in Go
 | Sign in | Gmail and Microsoft 365 in the browser (OAuth2), or password kept in the system keychain |
 | Text | UTF-8, emoji, wide characters, HTML to text with bold, italic and underline, links you can click |
 | Old terminals | no UTF-8: text goes to the locale's charset (ASCII, Latin-1, KOI8-R, CP437...), keys come back as UTF-8. Telnet from a VT100 works |
-| Images | sixel, kitty, iTerm2; small pictures in the viewer; or an external viewer (`images = "external"`, `image_viewer = "open -a Preview"`) |
+| Images | in the message text: real pictures in kitty and Ghostty, pixel for pixel (`[` and `]` zoom, `image_zoom`), coarse ones in other terminals. Web pictures load too (`web_images = "ask"`: only when you press Y). Full size: sixel, kitty, iTerm2, or an external viewer (`images = "external"`, `image_viewer = "open -a Preview"`) |
 | Composer | pico keys, Justify, spell check, attachments, postpone, external editor, auto-save |
 | Plugins | hooks, display filters, send filters, key commands (any program) |
 | Address book | Alpine `.addressbook` format |

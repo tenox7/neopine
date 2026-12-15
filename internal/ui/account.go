@@ -299,6 +299,7 @@ func (a *App) fetchCmd(ac *Account, folder string, uid mail.UID) tea.Cmd {
 				p.Note("[NeoPine: " + ferr.Error() + "]")
 			} else if t != p.Text {
 				p.Text, p.Styled = t, "" // a filter changed it: show its text
+				p.ImagesToEnd()
 			}
 		}
 		return fetchedMsg{acct: ac, folder: folder, uid: uid, raw: m, parsed: p, err: err}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"regexp"
 	"strconv"
@@ -31,6 +32,7 @@ type Part struct {
 	Params      map[string]string
 	Disposition string // inline | attachment | ""
 	Filename    string
+	ContentID   string // Content-ID without < >: "cid:" links of the HTML name it
 	Body        []byte // transfer-decoded; text parts are UTF-8
 	Children    []*Part
 	Err         error // decoding problem, shown to the user
@@ -75,6 +77,7 @@ type Parsed struct {
 	HTML        string  // the raw HTML body, when there is one
 	Attachments []*Part // leaves that are not the body
 	Links       []string
+	Images      []Image // the pictures of the HTML body, in its order
 	Parts       []*Part // every leaf in order
 }
 
@@ -246,6 +249,7 @@ func (r *reader) part(e entity, id string, depth int) *Part {
 	if p.Filename == "" && params["name"] != "" {
 		p.Filename = cleanName(decodeWord(params["name"]))
 	}
+	p.ContentID = strings.Trim(cleanLine(e.ent.Header.Get("Content-Id")), "<> ")
 	if p.IsMultipart() {
 		chunks := splitParts(e.raw, params["boundary"])
 		if depth >= maxDepth {
@@ -622,7 +626,7 @@ func (p *Parsed) chooseBody(opts Options) {
 	case p.Body.Type == "text/html", p.Body.Type == "text/plain" && looksHTML(p.Body.Body):
 		// A text/plain body that is HTML is shown as HTML too.
 		src := string(p.Body.Body)
-		p.Text, p.Styled, p.Links = renderBoth(src)
+		p.Text, p.Styled, p.Links, p.Images = renderBoth(src)
 		p.FromHTML = true
 		if p.HTML == "" {
 			p.HTML = src
@@ -664,6 +668,16 @@ func (p *Parsed) Note(s string) {
 	p.Text = s + "\n\n" + p.Text
 	if p.Styled != "" {
 		p.Styled = s + "\n\n" + p.Styled
+	}
+	// The pictures of the body are that many lines further down.
+	n := strings.Count(s, "\n") + 2
+	for i := range p.Images {
+		if im := &p.Images[i]; im.TextLine < math.MaxInt-n {
+			im.TextLine += n
+		}
+		if im := &p.Images[i]; p.Styled != "" && im.Line < math.MaxInt-n {
+			im.Line += n
+		}
 	}
 }
 

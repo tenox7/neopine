@@ -147,6 +147,7 @@ func (a *App) viewPart(p *msg.Part) tea.Cmd {
 		}
 		iv := &term.ImageView{Data: p.Body, Title: p.Name(), Protocol: a.imageProto, Cols: a.w, Rows: a.h, VT: a.th.VT}
 		return tea.Exec(iv, func(err error) tea.Msg {
+			a.execs.Add(1)
 			if err != nil {
 				return execDoneMsg{err: err}
 			}

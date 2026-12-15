@@ -128,6 +128,7 @@ func (m *monkeyRun) start(general string) {
 	old := m.ta
 	a := New(Options{Config: cfg, Caps: old.a.caps, Mode: "modern", Creds: old.a.creds, Plugins: old.a.plugins, Book: old.a.book})
 	a.purgeSync, a.noTimers = true, true
+	a.webimg = nil // no test asks the web for pictures
 	m.ta = &testApp{t: m.t, a: a, wait: old.wait}
 	if len(a.accounts) > 0 { // the setup screen can remove the account
 		m.ta.ac = a.accounts[0]

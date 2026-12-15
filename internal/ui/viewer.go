@@ -11,7 +11,6 @@ import (
 	"github.com/tenox7/neopine/internal/auth"
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
-	"github.com/tenox7/neopine/internal/term"
 )
 
 // line kinds in the viewer
@@ -33,6 +32,7 @@ type vline struct {
 	quote int
 	width int     // inner width for lkBox
 	links []vlink // links in a text line
+	src   int     // a line of the text: the number of its line in the mail + 1; its pictures too
 }
 
 // vlink is a link in a line, or the part of a long link that the line
@@ -64,6 +64,13 @@ type ViewerScreen struct {
 	links    map[int][]linkSpan // by line (index of lines), the lines drawn last
 	allLinks []string
 	linkSel  int // selected link (Tab), -1 none
+
+	imgs *imageSet // the pictures of the message (images.go)
+	// keep: the next layout puts the text line keepSrc (and keepOff
+	// lines into it) at the top again. Pictures that load move the text.
+	keep             bool
+	keepImg          bool // that line was a line of a picture
+	keepSrc, keepOff int
 }
 
 func newViewer(f *Folder, uid mail.UID) *ViewerScreen {
@@ -90,6 +97,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"), K("S", "Save"),
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
+		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
 	}
 	nameUndo(a, keys)
 	return append(keys, userKeys(a, "view")...)
@@ -111,13 +119,55 @@ func (s *ViewerScreen) Update(a *App, m tea.Msg) tea.Cmd {
 			s.err = fm.err
 			return nil
 		}
-		c := cachedMsg{raw: fm.raw, parsed: fm.parsed}
+		c := cachedMsg{raw: fm.raw, parsed: fm.parsed, imgs: newImageSet(fm.parsed)}
 		cachePut(msgKey{fm.acct, fm.folder, fm.uid}, c)
 		s.c = &c
 		s.width = 0
 		return a.markSeen(s.f, s.uid)
 	}
+	switch m := m.(type) {
+	case imageMsg:
+		if m.set == s.imgs {
+			s.rebuild() // App.update kept the picture
+		}
+	case imagesSentMsg:
+		if m.set == s.imgs {
+			s.rebuild()
+		}
+	}
 	return nil
+}
+
+// Fetch loads the pictures of the message and gives them to the terminal.
+func (s *ViewerScreen) Fetch(a *App) tea.Cmd {
+	if s.c == nil {
+		return nil
+	}
+	if s.imgs == nil {
+		if s.c.imgs == nil {
+			s.c.imgs = newImageSet(s.c.parsed)
+			cachePut(msgKey{s.f.acct, s.f.name, s.uid}, *s.c)
+		}
+		s.imgs = s.c.imgs
+		s.width = 0
+		a.keepImages(s.imgs)
+	}
+	return tea.Batch(s.startImages(a), s.syncImages(a))
+}
+
+// rebuild lays the message out again and keeps the text that is at the
+// top of the screen there.
+func (s *ViewerScreen) rebuild() {
+	if s.width != 0 && s.top > 0 && s.top < len(s.lines) {
+		t := s.lines[s.top]
+		s.keep, s.keepSrc, s.keepImg, s.keepOff = true, t.src, t.kind == lkImage, 0
+		for i := s.top - 1; i >= 0 && s.lines[i].src == t.src; i-- {
+			if (s.lines[i].kind == lkImage) == s.keepImg {
+				s.keepOff++
+			}
+		}
+	}
+	s.width = 0
 }
 
 func (s *ViewerScreen) goTo(a *App, delta int) tea.Cmd {
@@ -212,6 +262,12 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		if s.c != nil {
 			return a.takeAddr(&mail.Envelope{From: s.c.parsed.From}), true
 		}
+	case "y":
+		return s.askImages(a), true
+	case "]":
+		return s.zoomImages(a, 1), true
+	case "[":
+		return s.zoomImages(a, -1), true
 	case "w", "/", "ctrl+w":
 		a.Input("Word to search for: ", "", func(a *App, v string) tea.Cmd {
 			s.search(a, v)
@@ -261,6 +317,9 @@ func (s *ViewerScreen) search(a *App, word string) {
 	}
 	for k := 1; k <= len(s.lines); k++ {
 		i := (s.top + k) % len(s.lines)
+		if s.lines[i].kind == lkImage {
+			continue // the cells of a picture are not text
+		}
 		if strings.Contains(strings.ToLower(msg.StripStyle(s.lines[i].text)), word) {
 			s.top = i
 			s.clamp()
@@ -383,13 +442,57 @@ func (s *ViewerScreen) build(a *App, w int) {
 		s.box(a, "Parts/Attachments", rows, w)
 		add(lkBody, "")
 	}
+	if note := s.imageNote(a); note != "" {
+		add(lkPart, "  "+msg.Truncate(note, max(10, w-3), "..."))
+		add(lkBody, "")
+	}
 	quote := 0
 	sig := false
 	body := p.Text
 	if p.Styled != "" {
 		body = p.Styled
 	}
-	for n, raw := range strings.Split(body, "\n") {
+	// The pictures by the line of the text they belong to (-1 = before
+	// the first line). A line that begins with a picture has its
+	// pictures before it, another line after it.
+	at := map[int][]*vimage{}
+	lead := map[int]bool{}
+	var rest []*vimage // after the text: attachments, and pictures with no line
+	bodyLines := strings.Split(body, "\n")
+	if s.imgs != nil && a.picturesOn() {
+		for _, im := range s.imgs.imgs {
+			n := im.info.TextLine
+			if p.Styled != "" {
+				n = im.info.Line
+			}
+			if n >= len(bodyLines) || im.attach {
+				rest = append(rest, im)
+				continue
+			}
+			n = max(-1, n)
+			if at[n] == nil {
+				lead[n] = im.info.Lead
+			}
+			at[n] = append(at[n], im)
+		}
+	}
+	pictures := func(n int, group []*vimage, gap bool) {
+		for i, l := range s.pictureLines(a, group, w) {
+			// A line of space between the text before and the pictures
+			// of the next line: it is a part of the pictures.
+			if last := len(s.lines) - 1; i == 0 && gap && last >= 0 && s.lines[last].src > 0 &&
+				s.lines[last].kind != lkImage && strings.TrimSpace(msg.StripStyle(s.lines[last].text)) != "" {
+				s.lines = append(s.lines, vline{kind: lkImage, src: n + 1})
+			}
+			l.src = n + 1
+			s.lines = append(s.lines, l)
+		}
+	}
+	pictures(-1, at[-1], false)
+	for n, raw := range bodyLines {
+		if lead[n] {
+			pictures(n, at[n], true)
+		}
 		plain := msg.StripStyle(raw)
 		if plain == "-- " || plain == "--" {
 			sig = true
@@ -401,7 +504,7 @@ func (s *ViewerScreen) build(a *App, w int) {
 		}
 		lines, links := msg.WrapLinks(strings.ReplaceAll(raw, "\t", "        "), w-1)
 		for i, l := range lines {
-			v := vline{kind: kind, text: l, quote: quote}
+			v := vline{kind: kind, text: l, quote: quote, src: n + 1}
 			if links != nil {
 				for _, p := range links[i] {
 					id := ""
@@ -413,14 +516,33 @@ func (s *ViewerScreen) build(a *App, w int) {
 			}
 			s.lines = append(s.lines, v)
 		}
+		if !lead[n] {
+			pictures(n, at[n], false)
+		}
 	}
-	for len(s.lines) > 0 && strings.TrimSpace(msg.StripStyle(s.lines[len(s.lines)-1].text)) == "" {
+	for len(s.lines) > 0 && s.lines[len(s.lines)-1].kind != lkImage &&
+		strings.TrimSpace(msg.StripStyle(s.lines[len(s.lines)-1].text)) == "" {
 		s.lines = s.lines[:len(s.lines)-1]
 	}
-	s.thumbnails(a, w)
+	pictures(len(bodyLines), rest, false)
 	s.allLinks = p.Links
 	if len(s.allLinks) == 0 {
 		s.allLinks = msg.FindLinks(p.Text)
+	}
+	if s.keep {
+		// The same text at the top as before the layout changed.
+		s.keep = false
+		k := s.keepOff
+		for i, l := range s.lines {
+			if l.src != s.keepSrc || (l.kind == lkImage) != s.keepImg {
+				continue
+			}
+			s.top = i
+			if k == 0 {
+				break
+			}
+			k--
+		}
 	}
 }
 
@@ -438,33 +560,6 @@ func (s *ViewerScreen) box(a *App, title string, rows []string, w int) {
 		s.lines = append(s.lines, vline{kind: lkBox, text: r, width: inner})
 	}
 	s.lines = append(s.lines, vline{kind: lkBoxTop, text: "  " + b.BottomLeft + strings.Repeat(b.Bottom, inner+2) + b.BottomRight})
-}
-
-// thumbnails adds small pictures of the image attachments, drawn with
-// colored half blocks, after the text.
-func (s *ViewerScreen) thumbnails(a *App, w int) {
-	if a.th.VT || !a.th.Color || w < 20 {
-		return
-	}
-	for _, at := range s.c.parsed.Attachments {
-		if !at.IsImage() {
-			continue
-		}
-		img, _, err := term.DecodeImage(at.Body)
-		if err != nil {
-			continue
-		}
-		b := img.Bounds()
-		how := "shows it full size"
-		if a.imageProto == "" {
-			how = "opens it in " + a.viewerFor(true)
-		}
-		s.lines = append(s.lines, vline{kind: lkBody}, vline{kind: lkPart,
-			text: fmt.Sprintf("  [ %s  %dx%d  -  V then Return %s ]", at.Name(), b.Dx(), b.Dy(), how)})
-		for _, l := range term.HalfBlocks(img, min(48, w-4), 14) {
-			s.lines = append(s.lines, vline{kind: lkImage, text: "  " + l})
-		}
-	}
 }
 
 func describePart(p *msg.Part) string {

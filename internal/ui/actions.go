@@ -23,6 +23,7 @@ import (
 type cachedMsg struct {
 	raw    *mail.Message
 	parsed *msg.Parsed
+	imgs   *imageSet // its pictures, when the viewer showed it (images.go)
 }
 
 type msgKey struct {

@@ -37,6 +37,20 @@ type tableRow struct {
 // table draws n as aligned columns and returns true, or returns false for
 // a layout table, which the caller renders as running text.
 func (r *htmlRenderer) table(n *html.Node) bool {
+	images, pending := len(r.images), len(r.pending)
+	r.hold++
+	ok := r.dataTable(n)
+	r.hold--
+	if !ok {
+		// The cells are walked again as running text: their pictures too.
+		r.images, r.pending = r.images[:images], r.pending[:pending]
+		return false
+	}
+	r.place(false) // the pictures of a table go after it
+	return true
+}
+
+func (r *htmlRenderer) dataTable(n *html.Node) bool {
 	if role := strings.ToLower(attr(n, "role")); role == "presentation" || role == "none" {
 		return false
 	}
@@ -212,10 +226,14 @@ func (r *htmlRenderer) cellLines(n *html.Node) []string {
 	if r.linkIdx == nil {
 		r.linkIdx = map[string]int{}
 	}
-	sub := &htmlRenderer{styled: r.styled, links: r.links, linkIdx: r.linkIdx}
+	sub := &htmlRenderer{styled: r.styled, links: r.links, linkIdx: r.linkIdx, images: r.images, hold: 1}
 	sub.walk(n)
 	sub.flushLine()
 	r.links = sub.links
+	for i := len(r.images); i < len(sub.images); i++ {
+		r.pending = append(r.pending, i) // placed by the table that holds the cell
+	}
+	r.images = sub.images
 	var out []string
 	for _, l := range strings.Split(sub.out.String(), "\n") {
 		if strings.TrimSpace(StripStyle(l)) != "" {

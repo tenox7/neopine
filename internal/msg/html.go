@@ -2,6 +2,7 @@ package msg
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 
@@ -37,18 +38,26 @@ func HTMLToStyled(src string) (string, []string) { return renderHTML(src, true) 
 
 func renderHTML(src string, styled bool) (string, []string) {
 	doc, err := html.Parse(strings.NewReader(src))
-	return renderDoc(doc, err, src, styled)
+	text, links, _ := renderDoc(doc, err, src, styled)
+	return text, links
 }
 
-// renderBoth is HTMLToText and HTMLToStyled with one parse.
-func renderBoth(src string) (text, styled string, links []string) {
+// renderBoth is HTMLToText and HTMLToStyled with one parse. It also gives
+// the pictures of the HTML, with their lines in both texts.
+func renderBoth(src string) (text, styled string, links []string, images []Image) {
 	doc, err := html.Parse(strings.NewReader(src))
-	text, links = renderDoc(doc, err, src, false)
-	styled, _ = renderDoc(doc, err, src, true)
-	return text, styled, links
+	text, links, plain := renderDoc(doc, err, src, false)
+	styled, _, images = renderDoc(doc, err, src, true)
+	for i := range images {
+		images[i].TextLine = math.MaxInt
+		if i < len(plain) {
+			images[i].TextLine = plain[i].Line
+		}
+	}
+	return text, styled, links, images
 }
 
-func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []string) {
+func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []string, []Image) {
 	r := &htmlRenderer{styled: styled}
 	if err != nil {
 		r.tokens(src)
@@ -56,7 +65,20 @@ func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []st
 		r.walk(doc)
 	}
 	r.flushLine()
-	text := strings.TrimRight(collapseBlank(r.out.String()), "\n")
+	r.placeAt(r.rawLines()-1, false)
+	var text string
+	if len(r.images) > 0 {
+		var idx []int
+		text, idx = collapseBlankIdx(r.out.String(), true)
+		text = strings.TrimRight(text, "\n")
+		lines := 0
+		if text != "" {
+			lines = strings.Count(text, "\n") + 1
+		}
+		finalLines(r.images, idx, lines)
+	} else {
+		text = strings.TrimRight(collapseBlank(r.out.String()), "\n")
+	}
 	if len(r.links) > 0 {
 		var b strings.Builder
 		b.WriteString(text)
@@ -66,7 +88,7 @@ func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []st
 		}
 		text = b.String()
 	}
-	return text, r.links
+	return text, r.links, r.images
 }
 
 // tokens renders HTML that html.Parse refuses (nested more than 512
@@ -116,6 +138,12 @@ type htmlRenderer struct {
 	linkIdx map[string]int
 	space   bool // a space is pending
 	content bool // line has text, not only style marks
+
+	images  []Image // the pictures, in the order of the HTML
+	pending []int   // pictures of the line that is not written yet
+	hold    int     // > 0: inside a data table, its pictures go after it
+	nl      int     // lines written (rawLines)
+	counted int     // bytes of out that nl counts
 
 	styled bool          // write style marks, not *bold* and /italic/
 	nest   map[Style]int // open elements per style
@@ -179,10 +207,12 @@ func stripCtl(s string) string { return cleanText(s) }
 // the end is closed, and opened again on the next line.
 func (r *htmlRenderer) flushLine() {
 	if !r.content {
+		r.place(false)
 		r.line.Reset()
 		r.start = r.cur
 		return
 	}
+	r.place(true)
 	r.out.WriteString(r.prefix())
 	r.out.WriteString(StyleOpen(r.start))
 	r.out.WriteString(r.line.String())
@@ -256,6 +286,7 @@ func hidden(n *html.Node) bool {
 
 func (r *htmlRenderer) newline() {
 	if !r.content {
+		r.place(false)
 		r.line.Reset()
 		r.start = r.cur
 		r.out.WriteString(strings.TrimRight(r.prefix(), " "))
@@ -318,9 +349,11 @@ func (r *htmlRenderer) walk(n *html.Node) {
 		return
 	case atom.Img:
 		alt := strings.TrimSpace(attr(n, "alt"))
+		lead := !r.content
 		if alt != "" {
 			r.text("[" + alt + "]")
 		}
+		r.image(n, lead)
 		return
 	}
 
@@ -464,23 +497,46 @@ func textOf(n *html.Node) string {
 
 // collapseBlank squeezes runs of blank lines into one.
 func collapseBlank(s string) string {
+	s, _ = collapseBlankIdx(s, false)
+	return s
+}
+
+// collapseBlankIdx is collapseBlank. With index, it also says where each
+// line went: idx[i] is the line of the result that line i of s became, or
+// for a line that was dropped the line before it (-1 = none).
+func collapseBlankIdx(s string, index bool) (string, []int) {
 	lines := strings.Split(s, "\n")
+	var idx []int
+	if index {
+		idx = make([]int, len(lines))
+	}
 	out := lines[:0]
 	blank := 0
-	for _, l := range lines {
+	for i, l := range lines {
 		if strings.TrimSpace(strings.Trim(StripStyle(l), ">")) == "" {
 			blank++
 			if blank > 1 {
+				if index {
+					idx[i] = len(out) - 1
+				}
 				continue
 			}
 		} else {
 			blank = 0
 		}
+		if index {
+			idx[i] = len(out)
+		}
 		out = append(out, strings.TrimRight(l, " "))
 	}
 	// Drop leading blank lines.
+	drop := 0
 	for len(out) > 0 && strings.TrimSpace(out[0]) == "" {
 		out = out[1:]
+		drop++
 	}
-	return strings.Join(out, "\n")
+	for i := range idx {
+		idx[i] = max(-1, idx[i]-drop)
+	}
+	return strings.Join(out, "\n"), idx
 }

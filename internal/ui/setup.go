@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -220,10 +221,30 @@ var options = []option{
 	{name: "mouse", desc: "use the mouse", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.Mouse, true) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.Mouse, v) }},
-	{name: "images", desc: "in the terminal (auto, sixel, kitty, iterm) or external (image-viewer)",
+	{name: "images", desc: "full-size view of a picture: in the terminal (auto, sixel, kitty, iterm) or external (image-viewer)",
 		choices: []string{"auto", "sixel", "kitty", "iterm", "external"},
 		get:     func(c *config.Config) string { return c.General.Images },
 		set:     func(c *config.Config, v string) error { c.General.Images = v; return nil }},
+	{name: "web-images", desc: "pictures of HTML mail on the web: always, ask (Y loads them), never; a load tells the sender you read the mail",
+		choices: config.WebImageModes,
+		get:     func(c *config.Config) string { return c.General.WebImages },
+		set: func(c *config.Config, v string) error {
+			if !slices.Contains(config.WebImageModes, v) {
+				return fmt.Errorf("want always, ask or never")
+			}
+			c.General.WebImages = v
+			return nil
+		}},
+	{name: "image-zoom", desc: "size of the pictures in the message text, in percent (25 to 400): 100 = one picture pixel is one screen pixel; the [ and ] keys change it while you read",
+		get: func(c *config.Config) string { return strconv.Itoa(c.General.ImageZoom) },
+		set: func(c *config.Config, v string) error {
+			n, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "%")))
+			if err != nil || n < config.MinImageZoom || n > config.MaxImageZoom {
+				return fmt.Errorf("want a number from %d to %d", config.MinImageZoom, config.MaxImageZoom)
+			}
+			c.General.ImageZoom = n
+			return nil
+		}},
 	{name: "image-viewer", desc: "command that opens images, e.g. open -a Preview (default: system)",
 		get: func(c *config.Config) string { return c.General.ImageViewer },
 		set: func(c *config.Config, v string) error { c.General.ImageViewer = v; return nil }},
@@ -370,6 +391,16 @@ func (s *ConfigScreen) save(a *App, o *option, v string) tea.Cmd {
 	// Apply what can change at once.
 	a.mouse = config.Bool(a.cfg.General.Mouse, !a.th.VT)
 	a.imageProto = a.caps.BestImage(a.cfg.General.Images)
+	if kitty := a.caps.InlineKitty(a.cfg.General.Images); kitty != a.inlineKitty {
+		// The pictures are kept in another form for each way to draw
+		// them: they load again.
+		a.inlineKitty = kitty
+		for _, set := range a.imgSets {
+			set.release()
+		}
+		a.execs.Add(1) // those on the terminal go
+	}
+	a.imgZoom = a.cfg.General.ImageZoom
 	if o.name == "ui" && v != "auto" {
 		a.th = a.newTheme(v)
 	}

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,6 +23,7 @@ import (
 	"github.com/tenox7/neopine/internal/msg"
 	"github.com/tenox7/neopine/internal/plugin"
 	"github.com/tenox7/neopine/internal/term"
+	"github.com/tenox7/neopine/internal/webimage"
 )
 
 // Version is NeoPine's version, shown in the title bar.
@@ -92,6 +94,24 @@ type App struct {
 	reloadSeq int                  // counts folder opens
 	reloadMin int                  // reloads older than this may show moved mail: dropped
 
+	// Pictures in the message text: images.go.
+	webimg       *webimage.Client // gets web pictures; nil = no web access (tests)
+	imgSem       chan struct{}    // at most 4 pictures load at a time
+	imgShown     *imageSet        // the message whose pictures are on the terminal
+	imgLoads     *imageSet        // the message whose pictures load
+	imgID        int              // the last picture ID given to the terminal
+	imgStatus    int              // statusSeq of the "Loading pictures" status
+	imgSets      []*imageSet      // messages with picture data, the one used last at the end
+	imgZoom      int              // size of the pictures in percent (image_zoom; the [ and ] keys)
+	cellW, cellH int              // tests: the cell size in pixels
+	blockHint    bool             // the status that says why the pictures are coarse was shown
+	// execs counts the times another program had the terminal, or the
+	// screen was cleared: the terminal can have lost the pictures then
+	// (kitty keeps them per screen). execsSeen: the count dropImages saw.
+	execs       atomic.Int32
+	execsSeen   int32
+	inlineKitty bool // pictures in the text are kitty placeholders
+
 	purgeSync bool // tests: purge works before its command returns
 	noTimers  bool // tests: no status or check ticks, so the helper can wait for slow commands
 }
@@ -106,6 +126,12 @@ func New(o Options) *App {
 	a.th = a.newTheme(o.Mode)
 	a.mouse = config.Bool(o.Config.General.Mouse, !a.th.VT)
 	a.imageProto = o.Caps.BestImage(o.Config.General.Images)
+	a.inlineKitty = o.Caps.InlineKitty(o.Config.General.Images)
+	a.imgZoom = o.Config.General.ImageZoom
+	a.webimg = webimage.New()
+	if os.Getenv("NEOPINE_TEST_LOCAL_IMAGES") != "" {
+		a.webimg.AllowLocal = true // tests by hand with a picture server on this computer
+	}
 	for _, c := range o.Config.Accounts {
 		a.accounts = append(a.accounts, a.newAccount(c))
 	}
@@ -157,6 +183,7 @@ func (a *App) execTerm(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 		if after != nil {
 			after()
 		}
+		a.execs.Add(1)
 		return done(err)
 	})
 }
@@ -279,6 +306,7 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 	if a.quitting {
 		return a, tea.Batch(cmds...)
 	}
+	cmds = append(cmds, a.dropImages()) // before Fetch, which sends pictures
 	cmds = append(cmds, a.top().Fetch(a))
 	if a.statusSeq != seq && a.status != "" {
 		cmds = append(cmds, a.clearStatusLater())
@@ -291,6 +319,20 @@ func (a *App) Update(m tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) update(m tea.Msg) tea.Cmd {
+	var first tea.Cmd
+	switch m := m.(type) {
+	case imageMsg:
+		m.set.done(m) // kept also when no screen shows the message now
+		a.trimImages()
+		if m.set.count(imgLoading, false) == 0 {
+			if a.imgStatus == a.statusSeq {
+				a.status = "" // "Loading pictures...": done
+			}
+			a.hintBlocks(m.set)
+		}
+	case imagesSentMsg:
+		first = a.imagesSent(m)
+	}
 	switch m := m.(type) {
 	case tea.WindowSizeMsg:
 		a.w, a.h = max(20, m.Width), max(8, m.Height)
@@ -359,7 +401,7 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	}
 	cmd, ok := a.handleAccountMsg(m)
 	// Every screen sees background results; the top one may react.
-	var cmds []tea.Cmd
+	cmds := []tea.Cmd{first}
 	if ok {
 		cmds = append(cmds, cmd)
 	}
@@ -388,6 +430,7 @@ func (a *App) handleKey(m tea.KeyPressMsg) tea.Cmd {
 		return a.prompt.handleKey(a, k, m)
 	}
 	if k == "ctrl+l" {
+		a.execs.Add(1) // the pictures are sent to the terminal again too
 		return tea.ClearScreen
 	}
 	if _, raw := a.top().(*ComposeScreen); !raw && k == "o" && len(a.top().Keys(a)) > 12 {
@@ -481,6 +524,11 @@ func (a *App) quit() tea.Cmd {
 			}
 		}
 		a.plugins.FireSync(plugin.EventQuit, nil, 3*time.Second)
+		// The terminal frees the pictures while it still shows this
+		// screen: kitty keeps them per screen.
+		if seq := a.ImageCleanup(); seq != "" {
+			return tea.Sequence(tea.Raw(seq), tea.Quit)
+		}
 		return tea.Quit
 	}
 	// The last step: a D or S made while the steps ran still goes to the

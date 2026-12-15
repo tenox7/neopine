@@ -47,9 +47,21 @@ func FuzzHTML(f *testing.F) {
 		for _, l := range tl {
 			checkClean(t, "link", l, "")
 		}
-		bt, bs, bl := renderBoth(src)
+		bt, bs, bl, images := renderBoth(src)
 		if bt != text || bs != styled || !slices.Equal(bl, tl) {
 			t.Fatalf("renderBoth differs")
+		}
+		// Each picture has a line of each text, or -1 (before the first).
+		tn, sn := strings.Count(bt, "\n")+1, strings.Count(bs, "\n")+1
+		if len(images) > maxImages {
+			t.Fatalf("%d pictures", len(images))
+		}
+		for _, im := range images {
+			checkClean(t, "picture source", im.Src, "")
+			checkClean(t, "picture alt", im.Alt, "")
+			if im.Line < -1 || im.Line >= sn || im.TextLine < -1 || im.TextLine >= tn {
+				t.Fatalf("picture %q at lines %d and %d; the texts have %d and %d lines", im.Src, im.Line, im.TextLine, sn, tn)
+			}
 		}
 	})
 }

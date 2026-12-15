@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +32,7 @@ type testApp struct {
 	a    *App
 	ac   *Account
 	wait time.Duration
+	raw  []string // escape codes the App wrote with tea.Raw
 }
 
 func newTestApp(t *testing.T, extra string) *testApp {
@@ -78,6 +81,7 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	}
 	a := New(Options{Config: cfg, Caps: term.Caps{}, Mode: "modern", Creds: auth.NewManager(dir), Plugins: pl, Book: book, Debug: dbg})
 	a.purgeSync = true // the test helper drops slow commands
+	a.webimg = nil     // no test asks the web for pictures (viewer_images_test.go gives a local server)
 	a.noTimers = wait > time.Second
 	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}
 	t.Cleanup(func() {
@@ -110,8 +114,13 @@ func (ta *testApp) run(cmd tea.Cmd) {
 		go func() { ch <- c() }()
 		select {
 		case m := <-ch:
+			if raw, ok := m.(tea.RawMsg); ok {
+				ta.raw = append(ta.raw, fmt.Sprint(raw.Msg)) // what goes straight to the terminal
+			}
 			if b, ok := m.(tea.BatchMsg); ok {
 				queue = append(queue, b...)
+			} else if seq, ok := cmdList(m); ok {
+				queue = append(queue, seq...) // tea.Sequence: one after the other
 			} else if m != nil {
 				_, next := ta.a.Update(m)
 				queue = append(queue, next)
@@ -119,6 +128,20 @@ func (ta *testApp) run(cmd tea.Cmd) {
 		case <-time.After(ta.wait): // a tick: drop it
 		}
 	}
+}
+
+// cmdList reads the commands of a tea.Sequence message (its type is not
+// exported).
+func cmdList(m tea.Msg) ([]tea.Cmd, bool) {
+	v := reflect.ValueOf(m)
+	if !v.IsValid() || v.Kind() != reflect.Slice || v.Type().Elem() != reflect.TypeOf(tea.Cmd(nil)) {
+		return nil, false
+	}
+	out := make([]tea.Cmd, v.Len())
+	for i := range out {
+		out[i], _ = v.Index(i).Interface().(tea.Cmd)
+	}
+	return out, true
 }
 
 func (ta *testApp) msg(m tea.Msg) {
@@ -143,6 +166,9 @@ func (ta *testApp) key(k string) {
 	km := tea.KeyPressMsg{Code: code}
 	if len(k) == 1 {
 		km.Text = k
+	}
+	if rest, ok := strings.CutPrefix(k, "ctrl+"); ok && len(rest) == 1 {
+		km = tea.KeyPressMsg{Code: rune(rest[0]), Mod: tea.ModCtrl}
 	}
 	ta.msg(km)
 }
