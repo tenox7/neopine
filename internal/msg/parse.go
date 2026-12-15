@@ -628,7 +628,7 @@ func (p *Parsed) chooseBody(opts Options) {
 			p.HTML = src
 		}
 	default:
-		p.Text = cleanText(normalizeText(string(p.Body.Body), p.Body.Params))
+		p.Text = dropBreakTags(cleanText(normalizeText(string(p.Body.Body), p.Body.Params)))
 		p.Links = FindLinks(p.Text)
 	}
 	if p.Body != nil && p.Body.Err != nil {
@@ -781,6 +781,41 @@ func findType(part *Part, t string) *Part {
 		}
 	}
 	return nil
+}
+
+var (
+	brTag   = regexp.MustCompile(`(?i)<br\s*/?>`)
+	brStart = regexp.MustCompile(`(?i)^\s*<br\s*/?>\s?`)
+	brEnd   = regexp.MustCompile(`(?i)\s*<br\s*/?>\s*$`)
+)
+
+// dropBreakTags removes the <br> tags of plain text that has one next to
+// each line break (some billing systems write both). Only when 3 lines or
+// more, and a quarter of the lines, start or end with one: plain text
+// about HTML (code) keeps its tags. A tag inside a line breaks it.
+func dropBreakTags(s string) string {
+	if !strings.Contains(strings.ToLower(s), "<br") {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	edge, full := 0, 0
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		full++
+		if brStart.MatchString(l) || brEnd.MatchString(l) {
+			edge++
+		}
+	}
+	if edge < 3 || edge*4 < full {
+		return s
+	}
+	for i, l := range lines {
+		l = brEnd.ReplaceAllString(brStart.ReplaceAllString(l, ""), "")
+		lines[i] = brTag.ReplaceAllString(l, "\n")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // normalizeText fixes line endings and undoes format=flowed.

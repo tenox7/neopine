@@ -171,3 +171,22 @@ func TestLooseContentType(t *testing.T) {
 		}
 	}
 }
+
+// Plain text with a <br /> next to each line break (a billing system):
+// the tags go. Plain text about HTML keeps them.
+func TestPlainTextBreakTags(t *testing.T) {
+	src := "We would like to inform you\n <br />Notice Period: 30 days\nTo avoid service interruption\n <br /> paying before the date\nIf you do not pay on time\n <br />expiry the service\n <br />service is stopped\n<br />\nThank you<br/>The team\n"
+	want := "We would like to inform you\nNotice Period: 30 days\nTo avoid service interruption\npaying before the date\nIf you do not pay on time\nexpiry the service\nservice is stopped\n\nThank you\nThe team\n"
+	if got := dropBreakTags(src); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+	code := "To break a line in HTML, write <br> or <br/>.\nIn XHTML <br /> must close.\nThat is all.\n"
+	if got := dropBreakTags(code); got != code {
+		t.Errorf("changed text about HTML:\n%q", got)
+	}
+	raw := "From: a@b\r\nTo: c@d\r\nSubject: bill\r\nContent-Type: text/plain\r\n\r\nLine one\r\n <br />Line two\r\n <br />Line three\r\n <br />Line four\r\n"
+	p, _ := Parse([]byte(raw), Options{})
+	if strings.Contains(p.Text, "<br") || !strings.Contains(p.Text, "Line one\nLine two\nLine three") {
+		t.Errorf("parsed text %q", p.Text)
+	}
+}
