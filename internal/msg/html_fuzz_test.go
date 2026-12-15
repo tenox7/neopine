@@ -26,6 +26,8 @@ var htmlSeeds = []string{
 	strings.Repeat("<div>", 600) + "deep" + strings.Repeat("</div>", 600),
 	strings.Repeat("<b><i>", 300) + "<script>x</script><br>styles",
 	"<html><head><title>t</title></head><body><center>c</center><address>a</address></body></html>",
+	"<table><thead><tr><th>a</th><th colspan=3>b</th></tr></thead><tr><td>1</td><td align=right>2</td><td style='text-align:center'>3</td><td><s>4</s></td></tr><tr><td colspan=9>x</td></tr></table>",
+	"<table><caption>c</caption><tr><td><b>h</b><td><b>i</b></tr><tr><td>1<br>2<td><a href=http://x/>l</a></tr><tr><td>" + strings.Repeat("long ", 40) + "<td>y</tr></table>",
 }
 
 func FuzzHTML(f *testing.F) {
@@ -37,7 +39,7 @@ func FuzzHTML(f *testing.F) {
 		text, tl := HTMLToText(src)
 		styled, sl := HTMLToStyled(src)
 		checkClean(t, "text", text, "\n\t")
-		checkClean(t, "styled", styled, "\n\t\x01\x02\x03\x04\x05\x06")
+		checkClean(t, "styled", styled, "\n\t\x01\x02\x03\x04\x05\x06\x07\x08")
 		checkStyledLike(t, text, styled)
 		if !slices.Equal(tl, sl) {
 			t.Fatalf("links differ: %q %q", tl, sl)

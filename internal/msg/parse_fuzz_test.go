@@ -3,6 +3,7 @@ package msg
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func watchdog(n int) (stop func()) {
 func checkParsed(t *testing.T, p *Parsed) {
 	t.Helper()
 	checkClean(t, "Text", p.Text, "\n\t")
-	checkClean(t, "Styled", p.Styled, "\n\t\x01\x02\x03\x04\x05\x06")
+	checkClean(t, "Styled", p.Styled, "\n\t\x01\x02\x03\x04\x05\x06\x07\x08")
 	if p.Styled != "" {
 		checkStyledLike(t, p.Text, p.Styled)
 	}
@@ -155,13 +156,17 @@ func checkStyledLike(t *testing.T, text, styled string) {
 			t.Fatalf("styled line leaves a style open: %q", l)
 		}
 	}
+	// The same words; their order may differ in a table, which wraps its
+	// cells where *bold* markers make plain text wider.
 	norm := func(s string) string {
-		return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-			if strings.ContainsRune("*/_>", r) {
+		w := strings.Fields(strings.Map(func(r rune) rune {
+			if strings.ContainsRune("*/_>~-", r) {
 				return -1
 			}
 			return r
-		}, StripStyle(s))), " ")
+		}, StripStyle(s)))
+		slices.Sort(w)
+		return strings.Join(w, " ")
 	}
 	if a, b := norm(text), norm(styled); a != b {
 		t.Fatalf("Styled and Text differ:\ntext   %q\nstyled %q", a, b)

@@ -9,18 +9,19 @@ const (
 	Bold Style = 1 << iota
 	Italic
 	Underline
+	Strike // struck through: an old price, a cancelled item
 )
 
 // Styled text marks attribute changes with control characters. They have
 // no width, so Width and WrapLine work on styled text unchanged.
 // HTMLToStyled removes control characters from the mail first.
 var (
-	styleOn  = map[Style]byte{Bold: '\x01', Italic: '\x03', Underline: '\x05'}
-	styleOff = map[Style]byte{Bold: '\x02', Italic: '\x04', Underline: '\x06'}
-	styles   = []Style{Bold, Italic, Underline}
+	styleOn  = map[Style]byte{Bold: '\x01', Italic: '\x03', Underline: '\x05', Strike: '\x07'}
+	styleOff = map[Style]byte{Bold: '\x02', Italic: '\x04', Underline: '\x06', Strike: '\x08'}
+	styles   = []Style{Bold, Italic, Underline, Strike}
 )
 
-func isMark(c byte) bool { return c >= '\x01' && c <= '\x06' }
+func isMark(c byte) bool { return c >= '\x01' && c <= '\x08' }
 
 // StripStyle removes the style marks.
 func StripStyle(s string) string {

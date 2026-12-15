@@ -221,7 +221,7 @@ func (t *Theme) FolderIcon(f mail.Folder) string {
 	return t.Icons.Folder
 }
 
-// RunStyle adds the attributes of styled text (bold, italic, underline)
+// RunStyle adds the attributes of styled text (bold, italic, underline, strike)
 // to base. A VT has no italic: it gets underline.
 func (t *Theme) RunStyle(base lipgloss.Style, st msg.Style) lipgloss.Style {
 	if st&msg.Bold != 0 {
@@ -236,6 +236,9 @@ func (t *Theme) RunStyle(base lipgloss.Style, st msg.Style) lipgloss.Style {
 	}
 	if st&msg.Underline != 0 {
 		base = base.Underline(true)
+	}
+	if st&msg.Strike != 0 && !t.VT {
+		base = base.Strikethrough(true).Faint(true) // faint too: not every terminal strikes
 	}
 	return base
 }

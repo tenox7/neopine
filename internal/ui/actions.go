@@ -565,9 +565,30 @@ func (a *App) sortPrompt(f *Folder) tea.Cmd {
 		} else {
 			a.Status("Sorted by %s%s", f.sortBy, map[bool]string{true: ", reversed"}[f.reverse])
 		}
+		a.saveSort(f) // after the status: an error must show
 		return nil
 	})
 	return nil
+}
+
+// saveSort keeps the sort of f as the default (sort in config.toml), for
+// the next folder and the next start. Without a config file (the demo
+// account) it lasts only this session: a new file would skip the setup.
+func (a *App) saveSort(f *Folder) {
+	order := f.sortBy
+	if f.reverse {
+		order = "reverse-" + order
+	}
+	if a.cfg.General.SortOrder == order {
+		return
+	}
+	a.cfg.General.SortOrder = order
+	if !a.cfg.Exists() {
+		return
+	}
+	if err := a.cfg.Save(); err != nil {
+		a.Error("Saving the sort in the config: %v", err)
+	}
 }
 
 // --- user commands from the config ([[command]]) ---

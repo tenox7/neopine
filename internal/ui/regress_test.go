@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -134,5 +136,58 @@ func TestDraftKeepsHTMLText(t *testing.T) {
 	p, _ := msg.Parse([]byte(raw), msg.Options{})
 	if d := draftFrom(p); !strings.Contains(d.Body, "<b>keep</b>") {
 		t.Errorf("draft body %q, want the markup kept", d.Body)
+	}
+}
+
+// TestRoleHowShowsMark: the roles screen names the server's SPECIAL-USE mark.
+func TestRoleHowShowsMark(t *testing.T) {
+	folders := []mail.Folder{
+		{Name: "Spam", Role: mail.RoleJunk, RoleSure: true},
+		{Name: "Sent Items", Role: mail.RoleSent},
+	}
+	for _, c := range []struct {
+		role      mail.Role
+		name, how string
+	}{
+		{mail.RoleJunk, "Spam", `the server marks it \Junk`},
+		{mail.RoleSent, "Sent Items", "guessed from the name: check it"},
+		{mail.RoleTrash, "", "not found"},
+	} {
+		name, how := detectRole(folders, c.role)
+		if name != c.name || how != c.how {
+			t.Errorf("%s: got %q, %q; want %q, %q", c.role, name, how, c.name, c.how)
+		}
+	}
+}
+
+// TestSortSaved: $ R (reverse) and $ D are kept in config.toml, so the
+// order is the same after a restart and in the next folder.
+func TestSortSaved(t *testing.T) {
+	ta := newTestApp(t, "")
+	path := filepath.Join(os.Getenv("NEOPINE_CONFIG_DIR"), "config.toml")
+	load := func() string {
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.General.SortOrder
+	}
+	ta.key("$")
+	ta.key("r")
+	if got := load(); got != "reverse-arrival" {
+		t.Fatalf("after $ R: sort in config = %q, want reverse-arrival", got)
+	}
+	if !ta.a.folder.reverse {
+		t.Fatal("the folder is not reversed")
+	}
+	ta.key("$")
+	ta.key("d")
+	if got := load(); got != "date" {
+		t.Fatalf("after $ D: sort in config = %q, want date", got)
+	}
+	ta.key("$")
+	ta.key("r")
+	if got := load(); got != "reverse-date" {
+		t.Fatalf("after $ R: sort in config = %q, want reverse-date", got)
 	}
 }

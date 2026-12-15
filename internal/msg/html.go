@@ -32,10 +32,11 @@ func LinkSpans(line string) [][]int { return linkRE.FindAllStringIndex(line, -1)
 
 // HTMLToText renders HTML as plain text, the way a text browser would:
 // paragraphs, lists, quotes and tables become text, links are numbered and
-// listed at the end. Bold is *bold*, italic /italic/, underline _underline_.
+// listed at the end. Bold is *bold*, italic /italic/, underline _underline_,
+// struck through ~~struck~~. Data tables become aligned columns.
 func HTMLToText(src string) (string, []string) { return renderHTML(src, false) }
 
-// HTMLToStyled is HTMLToText with bold, italic and underline as style
+// HTMLToStyled is HTMLToText with bold, italic, underline and strike as style
 // marks (see StyleRuns) for the screen.
 func HTMLToStyled(src string) (string, []string) { return renderHTML(src, true) }
 
@@ -236,6 +237,8 @@ func (r *htmlRenderer) styleOf(n *html.Node) Style {
 		return Italic
 	case atom.U, atom.Ins:
 		return Underline
+	case atom.S, atom.Strike, atom.Del:
+		return Strike
 	}
 	return 0
 }
@@ -307,6 +310,10 @@ func (r *htmlRenderer) walk(n *html.Node) {
 	switch n.DataAtom {
 	case atom.Script, atom.Style, atom.Head, atom.Title, atom.Noscript, atom.Template:
 		return
+	case atom.Table:
+		if r.table(n) {
+			return
+		}
 	case atom.Br:
 		r.newline()
 		return
@@ -368,21 +375,24 @@ func (r *htmlRenderer) open(n *html.Node) (before, after string) {
 		r.list = append(r.list, 0)
 	case atom.Li:
 		r.flushLine()
-		indent := strings.Repeat("  ", max(0, len(r.list)-1))
+		// Written as is: text() would drop the indent of a nested list.
+		mark := strings.Repeat("  ", max(0, len(r.list)-1)) + "* "
 		if k := len(r.list) - 1; k >= 0 && r.list[k] >= 0 {
 			r.list[k]++
-			return fmt.Sprintf("%s%d. ", indent, r.list[k]), ""
+			mark = fmt.Sprintf("%s%d. ", mark[:len(mark)-2], r.list[k])
 		}
-		return indent + "* ", ""
+		r.line.WriteString(mark)
+		r.content, r.space = true, false
 	case atom.Tr:
 		r.flushLine()
 	case atom.Td, atom.Th:
 		r.space = true
-	case atom.B, atom.Strong, atom.I, atom.Em, atom.U, atom.Ins:
+	case atom.B, atom.Strong, atom.I, atom.Em, atom.U, atom.Ins, atom.S, atom.Strike, atom.Del:
 		if r.styled || strings.TrimSpace(textOf(n)) == "" {
 			return "", ""
 		}
-		m := map[atom.Atom]string{atom.B: "*", atom.Strong: "*", atom.I: "/", atom.Em: "/", atom.U: "_", atom.Ins: "_"}[n.DataAtom]
+		m := map[atom.Atom]string{atom.B: "*", atom.Strong: "*", atom.I: "/", atom.Em: "/", atom.U: "_", atom.Ins: "_",
+			atom.S: "~~", atom.Strike: "~~", atom.Del: "~~"}[n.DataAtom]
 		return m, m
 	case atom.A:
 		href := strings.TrimSpace(attr(n, "href"))

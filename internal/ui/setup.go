@@ -242,7 +242,7 @@ var options = []option{
 	{name: "html", desc: "prefer-text or prefer-html for multipart/alternative", choices: []string{"prefer-text", "prefer-html"},
 		get: func(c *config.Config) string { return c.General.ShowHTML },
 		set: func(c *config.Config, v string) error { c.General.ShowHTML = v; return nil }},
-	{name: "sort", desc: "arrival, date, subject, from, size; reverse- prefix", choices: []string{"arrival", "reverse-arrival", "date", "reverse-date", "subject", "from"},
+	{name: "sort", desc: "arrival, date, subject, from, size; reverse- prefix", choices: []string{"arrival", "reverse-arrival", "date", "reverse-date", "subject", "reverse-subject", "from", "reverse-from", "size", "reverse-size"},
 		get: func(c *config.Config) string { return c.General.SortOrder },
 		set: func(c *config.Config, v string) error { c.General.SortOrder = v; return nil }},
 	{name: "delete-model", desc: "what D does: trash (move to Trash), mark (Pine), remove (for good); accounts can override", choices: config.DeleteModels,

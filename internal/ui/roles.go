@@ -64,7 +64,7 @@ func newRolesScreen(ac *Account, model string) *RolesScreen {
 func detectRole(folders []mail.Folder, role mail.Role) (string, string) {
 	for _, f := range folders {
 		if f.Role == role && f.RoleSure {
-			return f.Name, "the server marks it"
+			return f.Name, "the server marks it " + roleAttr(role)
 		}
 	}
 	for _, f := range folders {
@@ -73,6 +73,16 @@ func detectRole(folders []mail.Folder, role mail.Role) (string, string) {
 		}
 	}
 	return "", "not found"
+}
+
+// roleAttr is the SPECIAL-USE mark (RFC 6154) the server puts on a
+// folder with this role, as \Sent.
+func roleAttr(role mail.Role) string {
+	r := string(role)
+	if r == "" {
+		return ""
+	}
+	return `\` + strings.ToUpper(r[:1]) + r[1:]
 }
 
 // needsRoles tells whether an account must confirm its folders: an IMAP
