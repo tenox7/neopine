@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/tenox7/neopine/internal/mail"
@@ -156,17 +157,18 @@ func checkStyledLike(t *testing.T, text, styled string) {
 			t.Fatalf("styled line leaves a style open: %q", l)
 		}
 	}
-	// The same words; their order may differ in a table, which wraps its
-	// cells where *bold* markers make plain text wider.
+	// The same letters. Their order may differ in a table: it wraps its
+	// cells, and cuts long words, at other places where *bold* markers
+	// make the plain text wider.
 	norm := func(s string) string {
-		w := strings.Fields(strings.Map(func(r rune) rune {
-			if strings.ContainsRune("*/_>~-", r) {
+		r := []rune(strings.Map(func(r rune) rune {
+			if strings.ContainsRune("*/_>~-", r) || unicode.IsSpace(r) {
 				return -1
 			}
 			return r
 		}, StripStyle(s)))
-		slices.Sort(w)
-		return strings.Join(w, " ")
+		slices.Sort(r)
+		return string(r)
 	}
 	if a, b := norm(text), norm(styled); a != b {
 		t.Fatalf("Styled and Text differ:\ntext   %q\nstyled %q", a, b)
