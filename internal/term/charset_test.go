@@ -3,6 +3,7 @@ package term
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -64,16 +65,53 @@ func TestCharsetText(t *testing.T) {
 }
 
 // TestCharsetWriter: text in Latin-1 bytes, sequences unchanged, and a
-// character cut between two writes is not lost.
+// character cut between two writes is not lost. The text of a title is
+// in the charset too.
 func TestCharsetWriter(t *testing.T) {
 	l1, _ := LookupCharset("latin1")
 	var out bytes.Buffer
 	w := NewCharsetWriter(&out, l1)
 	w.Write([]byte("\x1b[38;2;1;2;3mCaf\xc3"))
-	w.Write([]byte("\xa9 ─\x1b]0;tytuł\x07🚀"))
-	want := "\x1b[38;2;1;2;3mCaf\xe9 -\x1b]0;tytuł\x07??"
+	w.Write([]byte("\xa9 ─\x1b]0;tytuł é\x07🚀"))
+	want := "\x1b[38;2;1;2;3mCaf\xe9 -\x1b]0;tytul \xe9\x07??"
 	if got := out.String(); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// TestCharsetWriterTitle: "М" is D0 9C in UTF-8. Sent raw to a KOI8-R
+// terminal, 9C is ST and ends the title early: the rest shows as text.
+func TestCharsetWriterTitle(t *testing.T) {
+	koi, _ := LookupCharset("koi8-r")
+	var out bytes.Buffer
+	NewCharsetWriter(&out, koi).Write([]byte("\x1b]2;NeoPine - Мусор\x1b\\"))
+	want := "\x1b]2;NeoPine - \xed\xd5\xd3\xcf\xd2\x1b\\"
+	if got := out.String(); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// TestVTSequenceAbort: ESC, CAN and SUB end a sequence at any point, as
+// on a real VT; the text after it is not lost or eaten.
+func TestVTSequenceAbort(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x1b\x1b[7mA":     "\x1b[0;7mA", // ESC ESC
+		"\x1b[1\x1b[7mA":   "\x1b[0;7mA", // ESC in a CSI
+		"\x1b(\x1b[7mA":    "\x1b[0;7mA", // ESC after an intermediate
+		"\x1b]0;t\x1b[7mA": "\x1b[0;7mA", // ESC ends a title without ST
+		"\x1bPq#0\x1b[7mA": "\x1b[0;7mA", // and a DCS
+		"\x1b]0;t\x18A":    "A",          // CAN ends a string
+		"\x1b[1\x1aA":      "A",          // SUB ends a CSI
+		"\x1b[1\nA":        "\n\x1b[1A",  // LF inside a CSI runs at once
+		"\x1b[\xc3\xa9AB":  "B",          // UTF-8 in a CSI: dropped, 7-bit out
+		"\x1b\xc3\xa9":     "e",          // ESC before text: the text stays
+		"\x1b[" + strings.Repeat("1;", 200) + "mA": "A", // too long
+	} {
+		var out bytes.Buffer
+		NewVTWriter(&out).Write([]byte(in))
+		if got := out.String(); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
 	}
 }
 
@@ -107,5 +145,21 @@ func TestInput(t *testing.T) {
 	n, _ := NewInput(r, l1).Read(buf)
 	if got := string(buf[:n]); got != "aé\x1b[A\x9b" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// TestVTSaveRestore: DECSC saves the shift state. "─" left G1 on, so
+// DECRC brought G1 back and "y" showed as a DEC graphic. RIS forgets G1.
+func TestVTSaveRestore(t *testing.T) {
+	for in, want := range map[string]string{
+		"─\x1b7x\x1b8y":                    "\x0eq\x0f\x1b7x\x1b8y",
+		"\x1b[7m\x1b7\x1b[0m\x1b8\x1b[1mX": "\x1b[0;7m\x1b7\x1b[0m\x1b8\x1b[0;1;7mX",
+		"─\x1bc─x":                         "\x0eq\x1bc\x1b F\x1b(B\x1b)0\x0f\x0eq\x0fx",
+	} {
+		var out bytes.Buffer
+		NewVTWriter(&out).Write([]byte(in))
+		if got := out.String(); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
 	}
 }

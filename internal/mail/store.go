@@ -93,6 +93,10 @@ var (
 	// ErrLeftDeleted: Move copied the messages but could not remove the
 	// originals safely, so they stay in the folder flagged \Deleted.
 	ErrLeftDeleted = errors.New("copied; the originals stay marked deleted (the server cannot remove only them)")
+	// ErrFolderChanged: the folder was made again on the server (a new
+	// UIDVALIDITY), so the UIDs the caller has name other messages now.
+	// Open the folder again.
+	ErrFolderChanged = errors.New("the folder was made again on the server: nothing done, try again")
 	// ErrExpungeAll: the server can only expunge every \Deleted message
 	// of the folder at once.
 	ErrExpungeAll = errors.New("the server can only expunge all deleted messages of the folder at once")

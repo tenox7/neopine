@@ -94,7 +94,10 @@ func (s *ComposeScreen) savePath() string {
 
 type autosaveMsg struct{ s *ComposeScreen }
 
-func (s *ComposeScreen) autosaveTick() tea.Cmd {
+func (s *ComposeScreen) autosaveTick(a *App) tea.Cmd {
+	if a.noTimers {
+		return nil
+	}
 	return tea.Tick(autosaveEvery, func(time.Time) tea.Msg { return autosaveMsg{s} })
 }
 
@@ -206,7 +209,7 @@ func (a *App) resumeInterrupted(path string) tea.Cmd {
 
 // draftFrom turns a parsed message back into a draft to edit.
 func draftFrom(p *msg.Parsed) *msg.Draft {
-	d := &msg.Draft{To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Text, InReplyTo: p.InReplyTo, References: p.References}
+	d := &msg.Draft{To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.PlainBody(), InReplyTo: p.InReplyTo, References: p.References}
 	if len(p.From) > 0 {
 		d.From = p.From[0]
 	}

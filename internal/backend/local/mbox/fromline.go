@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/tenox7/neopine/internal/backend/local"
 )
 
 // fromRE matches an mbox "From " line, in the forms c-client knows:
@@ -53,9 +55,18 @@ func fromDate(line []byte) time.Time {
 }
 
 // fromLine makes a "From " line: the envelope sender and the arrival time.
+// A line that isFrom does not know would join the message to the one
+// before it, so a sender with a blank or control character, a very long
+// one and a year that is not 4 digits are not used.
 func fromLine(sender string, t time.Time) string {
-	if sender == "" || strings.ContainsAny(sender, " \t\r\n") {
+	if sender == "" || len(sender) > 256 || strings.ContainsFunc(sender, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
 		sender = "MAILER-DAEMON"
 	}
-	return "From " + sender + " " + t.Format("Mon Jan _2 15:04:05 2006") + "\n"
+	line := "From " + sender + " " + local.CleanDate(t).Format(fromLayout) + "\n"
+	if !isFrom([]byte(line)) {
+		line = "From MAILER-DAEMON " + time.Now().Format(fromLayout) + "\n"
+	}
+	return line
 }
+
+const fromLayout = "Mon Jan _2 15:04:05 2006"

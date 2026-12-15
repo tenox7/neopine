@@ -89,7 +89,7 @@ func (s *SetupScreen) run(a *App, k string) tea.Cmd {
 func editFile(a *App, path, done string) tea.Cmd {
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	cmd := exec.Command("sh", "-c", editorCommand(a)+` "$1"`, "sh", path)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	return a.execTerm(cmd, func(err error) tea.Msg {
 		if err != nil {
 			return execDoneMsg{err: err}
 		}

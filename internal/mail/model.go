@@ -5,6 +5,7 @@ package mail
 
 import (
 	"fmt"
+	"mime"
 	"net/mail"
 	"strings"
 	"time"
@@ -71,7 +72,18 @@ type Address struct {
 // String formats the address for a header line.
 func (a Address) String() string {
 	if a.Name == "" {
-		return a.Email
+		if a.Email == "" {
+			return ""
+		}
+		// net/mail quotes a local part that needs it ("a b"@x).
+		s := (&mail.Address{Address: a.Email}).String()
+		return strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">")
+	}
+	if strings.ContainsFunc(a.Name, func(r rune) bool { return r < 0x20 || r >= 0x7f }) {
+		// net/mail writes Q words with "," "\" and quotes as they are
+		// (RFC 2047 5(3) forbids them in a name): a reader then splits
+		// the list there. B words have no such characters.
+		return mime.BEncoding.Encode("utf-8", a.Name) + " " + (&mail.Address{Address: a.Email}).String()
 	}
 	return (&mail.Address{Name: a.Name, Address: a.Email}).String()
 }
@@ -91,10 +103,18 @@ func (a Address) DisplayString() string {
 		return a.Email
 	case a.Email == "":
 		return a.Name
-	case strings.ContainsAny(a.Name, `,;:"<>()[]@\`):
-		return `"` + strings.ReplaceAll(a.Name, `"`, `\"`) + `" <` + a.Email + ">"
+	case strings.ContainsAny(a.Name, `,;:"<>()[]@\`) || strings.Contains(a.Name, "=?"):
+		// Quoted, so ParseList reads it back as typed ("=?" would be
+		// decoded outside quotes).
+		return QuoteName(a.Name) + " <" + a.Email + ">"
 	}
 	return a.Name + " <" + a.Email + ">"
+}
+
+// QuoteName makes a name an RFC 5322 quoted string: backslash and quote
+// are escaped.
+func QuoteName(name string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
 }
 
 // FormatDisplay joins addresses for showing and editing.
@@ -146,21 +166,33 @@ func ParseList(s string) ([]Address, error) {
 	return out, nil
 }
 
-// SplitList splits an address list on commas that are outside quotes and
-// angle brackets.
+// SplitList splits an address list on commas that are outside quotes,
+// comments and angle brackets. A backslash escapes the next character in
+// quotes and comments.
 func SplitList(s string) []string {
 	var out []string
 	var b strings.Builder
-	quote, angle := false, 0
+	quote, esc := false, false
+	angle, paren := 0, 0
 	for _, r := range s {
 		switch {
-		case r == '"':
+		case esc:
+			esc = false
+		case r == '\\' && (quote || paren > 0):
+			esc = true
+		case r == '"' && paren == 0:
 			quote = !quote
-		case r == '<' && !quote:
+		case quote:
+		case r == '(':
+			paren++
+		case r == ')' && paren > 0:
+			paren--
+		case paren > 0:
+		case r == '<':
 			angle++
-		case r == '>' && !quote && angle > 0:
+		case r == '>' && angle > 0:
 			angle--
-		case r == ',' && !quote && angle == 0:
+		case r == ',' && angle == 0:
 			if t := strings.TrimSpace(b.String()); t != "" {
 				out = append(out, t)
 			}

@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/msg"
 	"github.com/tenox7/neopine/internal/osopen"
 	"github.com/tenox7/neopine/internal/plugin"
@@ -180,8 +179,9 @@ func (a *App) savePart(p *msg.Part) tea.Cmd {
 	if name == "" {
 		name = "attachment-" + p.ID
 	}
-	a.Input("SAVE: Copy attachment to file: ", filepath.Join(a.saveDir(), filepath.Base(name)), func(a *App, v string) tea.Cmd {
-		path := config.Expand(strings.TrimSpace(v))
+	def := filepath.Join(a.saveDir(), filepath.Base(name))
+	a.Input("SAVE: Copy attachment to file: ", def, func(a *App, v string) tea.Cmd {
+		path := expandPath(v, def)
 		if _, err := os.Stat(path); err == nil {
 			a.Ask(fmt.Sprintf("File %q exists. Overwrite?", filepath.Base(path)), "", func(a *App) tea.Cmd {
 				return writePart(a, path, p.Body)

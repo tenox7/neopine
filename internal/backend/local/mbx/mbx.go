@@ -101,7 +101,6 @@ type Box struct {
 	msgs     []*rec // without the expunged ones
 	byUID    map[mail.UID]*rec
 	next     mail.UID
-	heads    [2][]byte
 }
 
 type rec struct {
@@ -113,6 +112,8 @@ type rec struct {
 	sbits uint // as in the file
 	flags mail.Flags
 	date  time.Time
+	raw   string // the date as in the record line
+	cuid  uint32 // c-client's UID, 0 when it has none yet
 	key   [sha1.Size]byte
 }
 
@@ -181,8 +182,10 @@ func (b *Box) readHeader() ([]byte, error) {
 	return h, nil
 }
 
-// refresh reads what changed: only new records when mail was added, else
-// all, keeping UIDs by c-client UID (or place) and date and size.
+// refresh reads all records again, keeping UIDs by c-client UID (or
+// place) and date and size. Other programs change flags and expunge in
+// place, anywhere in the file, so a look at the new end is not enough;
+// only the record lines are read.
 func (b *Box) refresh() error {
 	fi, err := os.Stat(b.path)
 	if err != nil {
@@ -196,34 +199,17 @@ func (b *Box) refresh() error {
 		if fi, err = b.f.Stat(); err != nil {
 			return err
 		}
-		b.fi = nil
 	}
-	oldValidity := b.validity
 	if _, err := b.readHeader(); err != nil {
 		return err
 	}
-	if b.fi != nil && fi.Size() > b.fi.Size() && b.validity == oldValidity && b.intact() {
-		found, end, err := b.parse(b.end, fi.Size())
-		if err != nil {
-			return err
-		}
-		for _, r := range found {
-			r.uid = b.next
-			b.next++
-			b.byUID[r.uid] = r
-		}
-		b.msgs = append(b.msgs, found...)
-		b.end = end
-	} else {
-		found, end, err := b.parse(hdrSize, fi.Size())
-		if err != nil {
-			return err
-		}
-		b.adopt(found)
-		b.end = end
+	found, end, err := b.parse(hdrSize, fi.Size())
+	if err != nil {
+		return err
 	}
+	b.adopt(found)
+	b.end = end
 	b.fi = fi
-	b.setHeads()
 	return nil
 }
 
@@ -248,25 +234,6 @@ func (b *Box) adopt(found []*rec) {
 	for _, r := range found {
 		b.byUID[r.uid] = r
 	}
-}
-
-func (b *Box) headAt(i int) []byte {
-	if i < 0 || i >= len(b.msgs) {
-		return nil
-	}
-	r := b.msgs[i]
-	buf := make([]byte, min(r.text+r.size-r.start, 256))
-	if _, err := b.f.ReadAt(buf, r.start); err != nil {
-		return nil
-	}
-	return buf
-}
-
-func (b *Box) setHeads() { b.heads = [2][]byte{b.headAt(0), b.headAt(len(b.msgs) - 1)} }
-
-func (b *Box) intact() bool {
-	return len(b.msgs) == 0 ||
-		bytes.Equal(b.headAt(0), b.heads[0]) && bytes.Equal(b.headAt(len(b.msgs)-1), b.heads[1])
 }
 
 // parse reads the records from off to size, skipping expunged ones. A
@@ -295,11 +262,12 @@ func (b *Box) parse(off, size int64) ([]*rec, int64, error) {
 		sb, _ := strconv.ParseUint(string(m[4]), 16, 16)
 		uid, _ := strconv.ParseUint(string(m[5]), 16, 32)
 		text := off + int64(i) + 2
-		if text+sz > size {
-			break
+		if sz > size-text {
+			break // runs past the end (a huge size field too)
 		}
 		if uint(sb)&local.FExpunged == 0 {
-			r := &rec{start: off, text: text, size: sz, ubits: uint32(ub), sbits: uint(sb), flags: local.FromSysFlags(uint(sb))}
+			r := &rec{start: off, text: text, size: sz, ubits: uint32(ub), sbits: uint(sb), flags: local.FromSysFlags(uint(sb)),
+				raw: string(m[1]), cuid: uint32(uid)}
 			local.AddUserFlags(r.flags, r.ubits, b.keywords)
 			r.date, _ = local.ParseDate(string(m[1]))
 			h := sha1.New()
@@ -444,10 +412,38 @@ func (b *Box) field(r *rec, sbits uint) error {
 	return err
 }
 
-// SetFlags writes the flags in place, under the lock.
+// current reads the record line of r again, under the lock: the flags
+// as they are in the file now (another program may have changed them).
+// It fails with mail.ErrNotFound when the record is not there any more:
+// expunged, or another record in its place.
+func (b *Box) current(r *rec) (uint32, uint, error) {
+	buf := make([]byte, 128)
+	n, err := b.f.ReadAt(buf, r.start)
+	if n == 0 && err != nil {
+		return 0, 0, err
+	}
+	gone := fmt.Errorf("message %d changed or went away: %w", r.uid, mail.ErrNotFound)
+	i := bytes.Index(buf[:n], []byte("\r\n"))
+	if i < 0 || r.start+int64(i)+2 != r.text {
+		return 0, 0, gone
+	}
+	m := recRE.FindSubmatch(buf[:i])
+	if m == nil || string(m[1]) != r.raw || string(m[2]) != strconv.FormatInt(r.size, 10) {
+		return 0, 0, gone
+	}
+	ub, _ := strconv.ParseUint(string(m[3]), 16, 32)
+	sb, _ := strconv.ParseUint(string(m[4]), 16, 16)
+	if cuid, _ := strconv.ParseUint(string(m[5]), 16, 32); uint32(cuid) != r.cuid && r.cuid != 0 || uint(sb)&local.FExpunged != 0 {
+		return 0, 0, gone
+	}
+	return uint32(ub), uint(sb), nil
+}
+
+// SetFlags writes the flags in place, under the lock. The change is made
+// to the flags in the file now, so a change by another program stays.
 func (b *Box) SetFlags(uids []mail.UID, flags []mail.Flag, add bool) error {
-	apply := func(r *rec) mail.Flags {
-		fs := r.flags.Clone()
+	apply := func(fs mail.Flags) mail.Flags {
+		fs = fs.Clone()
 		for _, f := range flags {
 			if add {
 				fs[f] = true
@@ -460,7 +456,7 @@ func (b *Box) SetFlags(uids []mail.UID, flags []mail.Flag, add bool) error {
 	if b.ro {
 		for _, uid := range uids {
 			if r := b.byUID[uid]; r != nil {
-				r.flags = apply(r)
+				r.flags = apply(r.flags)
 			}
 		}
 		return nil
@@ -477,13 +473,17 @@ func (b *Box) SetFlags(uids []mail.UID, flags []mail.Flag, add bool) error {
 	}
 	for _, uid := range uids {
 		r := b.byUID[uid]
-		fs := apply(r)
-		ub, err := b.userBits(fs, r.ubits)
+		ub, sb, err := b.current(r)
 		if err != nil {
 			return err
 		}
-		r.ubits = ub
-		if err := b.field(r, local.SysFlags(fs)|local.FOld|r.sbits&local.FExpunged); err != nil {
+		fs := local.FromSysFlags(sb)
+		local.AddUserFlags(fs, ub, b.keywords)
+		fs = apply(fs)
+		if r.ubits, err = b.userBits(fs, ub); err != nil {
+			return err
+		}
+		if err := b.field(r, local.SysFlags(fs)|local.FOld); err != nil {
 			return err
 		}
 		r.flags = local.FromSysFlags(r.sbits)
@@ -501,11 +501,12 @@ func (b *Box) synced() error {
 		return err
 	}
 	b.fi = fi
-	b.setHeads()
 	return nil
 }
 
-// Remove sets the expunged bit of the messages, in place.
+// Remove sets the expunged bit of the messages, in place. Each record is
+// read again first: a record that is not the message any more is never
+// touched.
 func (b *Box) Remove(uids []mail.UID) error {
 	if b.ro {
 		return fmt.Errorf("%s: read-only", b.path)
@@ -515,15 +516,21 @@ func (b *Box) Remove(uids []mail.UID) error {
 		return err
 	}
 	defer l.Unlock()
+	sbits := map[mail.UID]uint{}
 	for _, uid := range uids {
-		if b.byUID[uid] == nil {
+		r := b.byUID[uid]
+		if r == nil {
 			return fmt.Errorf("message %d: %w", uid, mail.ErrNotFound)
 		}
+		ub, sb, err := b.current(r)
+		if err != nil {
+			return err
+		}
+		r.ubits, sbits[uid] = ub, sb
 	}
 	gone := map[mail.UID]bool{}
 	for _, uid := range uids {
-		r := b.byUID[uid]
-		if err := b.field(r, r.sbits|local.FExpunged); err != nil {
+		if err := b.field(b.byUID[uid], sbits[uid]|local.FExpunged); err != nil {
 			return err
 		}
 		gone[uid] = true
@@ -558,6 +565,9 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	if err != nil {
 		return err
 	}
+	if err := b.wholeEnd(fi.Size()); err != nil {
+		return err
+	}
 	fs := flags.Clone()
 	ub, err := b.userBits(fs, 0)
 	if err != nil {
@@ -565,9 +575,7 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	}
 	text := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	text = bytes.ReplaceAll(text, []byte("\n"), []byte("\r\n"))
-	if date.IsZero() {
-		date = time.Now()
-	}
+	date = local.CleanDate(date)
 	line := fmt.Sprintf("%s,%d;%08x%04x-%08x\r\n", local.FormatDate(date), len(text), ub, local.SysFlags(fs), 0)
 	data := append([]byte(line), text...)
 	if _, err := b.f.WriteAt(data, fi.Size()); err != nil {
@@ -578,6 +586,17 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 		return err
 	}
 	return b.refresh()
+}
+
+// wholeEnd checks that the file ends with a whole record. Under the lock
+// nobody writes, so a last record that runs past the end is damaged (a
+// crash while it was written). A record added after it would be read as
+// part of it: the new message would not show.
+func (b *Box) wholeEnd(size int64) error {
+	if b.end < size {
+		return fmt.Errorf("%s: the last message runs past the end of the file (damaged at byte %d); NeoPine adds no mail to it", b.path, b.end)
+	}
+	return nil
 }
 
 // Close closes the file.

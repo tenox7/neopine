@@ -156,6 +156,9 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 
 	p := tea.NewProgram(app, opts...)
 	app.SetSend(p.Send)
+	if vt != nil {
+		app.SetAfterExec(func() { _ = vt.Resume() })
+	}
 	_, err = p.Run()
 	if vt != nil {
 		os.Stdout.WriteString(vt.Reset() + "\x1b[H\x1b[2J")

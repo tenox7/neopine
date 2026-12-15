@@ -246,7 +246,12 @@ func (c *Config) Exists() bool {
 
 // Save writes the config, keeping a backup of the old file.
 func (c *Config) Save() error {
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
+	path := c.path
+	// A symlink (dotfiles) stays: write the file it points to.
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	var buf bytes.Buffer
@@ -256,14 +261,14 @@ func (c *Config) Save() error {
 	if err := enc.Encode(c); err != nil {
 		return err
 	}
-	if old, err := os.ReadFile(c.path); err == nil {
-		_ = os.WriteFile(c.path+".bak", old, 0o600)
+	if old, err := os.ReadFile(path); err == nil {
+		_ = os.WriteFile(path+".bak", old, 0o600)
 	}
-	tmp := c.path + ".tmp"
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, c.path)
+	return os.Rename(tmp, path)
 }
 
 func (c *Config) applyDefaults() {
@@ -325,7 +330,11 @@ var DeleteModels = []string{DeleteTrash, DeleteMark, DeleteRemove}
 
 // EmptyTrashFor returns empty_trash_on_quit of an account: no, ask or yes.
 func (c *Config) EmptyTrashFor(a *Account) string {
-	for _, v := range []string{a.EmptyTrashOnQuit, c.General.EmptyTrashOnQuit} {
+	acct := ""
+	if a != nil { // as DeleteModelFor
+		acct = a.EmptyTrashOnQuit
+	}
+	for _, v := range []string{acct, c.General.EmptyTrashOnQuit} {
 		switch v {
 		case "no", "ask", "yes":
 			return v
@@ -429,6 +438,16 @@ func LocalAddress() string {
 		host = "localhost"
 	}
 	return name + "@" + host
+}
+
+// ExpandHome expands only a leading ~ (a folder name: "$" in it is a
+// letter, not a variable).
+func ExpandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, p[1:])
+	}
+	return p
 }
 
 // Expand expands a leading ~ and environment variables in a path.

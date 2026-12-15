@@ -9,6 +9,7 @@ package addrbook
 
 import (
 	"bufio"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -39,14 +40,20 @@ func (e *Entry) Address() string {
 		return ""
 	}
 	a := e.Addrs[0]
-	if e.FullName != "" && !strings.Contains(a, "<") {
-		name := e.FullName
+	// Control characters cannot be in a name, quoted or not.
+	name := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, e.FullName)
+	if strings.TrimSpace(name) != "" && !strings.Contains(a, "<") {
 		// Alpine stores "Last, First"; show it as "First Last".
 		if i := strings.Index(name, ", "); i > 0 && !strings.Contains(name[i+2:], ",") {
 			name = name[i+2:] + " " + name[:i]
 		}
-		if strings.ContainsAny(name, `,."@<>()[]:;\`) {
-			name = `"` + strings.ReplaceAll(name, `"`, `\"`) + `"`
+		if strings.ContainsAny(name, `,."@<>()[]:;\`) || strings.Contains(name, "=?") {
+			name = mail.QuoteName(name)
 		}
 		return name + " <" + a + ">"
 	}
@@ -72,15 +79,27 @@ func Load(path string) (*Book, error) {
 	}
 	defer f.Close()
 	var lines []string
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		l := strings.TrimRight(sc.Text(), "\r")
-		if strings.HasPrefix(l, " ") && len(lines) > 0 {
-			lines[len(lines)-1] += " " + strings.TrimLeft(l, " ")
-			continue
+	// A bufio.Reader, not a Scanner: a long line must not stop NeoPine.
+	r := bufio.NewReader(f)
+	var rerr error
+	for rerr == nil {
+		var l string
+		l, rerr = r.ReadString('\n')
+		if l == "" && rerr != nil {
+			break
+		}
+		l = strings.TrimRight(l, "\r\n")
+		if strings.HasPrefix(l, " ") {
+			if len(lines) > 0 {
+				lines[len(lines)-1] += " " + strings.TrimLeft(l, " ")
+				continue
+			}
+			l = strings.TrimLeft(l, " ") // nothing to continue
 		}
 		lines = append(lines, l)
+	}
+	if rerr == io.EOF {
+		rerr = nil
 	}
 	for _, l := range lines {
 		if strings.TrimSpace(l) == "" || strings.HasPrefix(l, "#DELETED") {
@@ -93,18 +112,18 @@ func Load(path string) (*Book, error) {
 		e := &Entry{Nick: f[0], FullName: f[1], Fcc: f[3], Comment: f[4]}
 		addr := strings.TrimSpace(f[2])
 		if strings.HasPrefix(addr, "(") && strings.HasSuffix(addr, ")") {
-			for _, a := range strings.Split(addr[1:len(addr)-1], ",") {
-				if a = strings.TrimSpace(a); a != "" {
-					e.Addrs = append(e.Addrs, a)
-				}
-			}
+			// SplitList: a comma in a quoted name does not split.
+			e.Addrs = mail.SplitList(addr[1 : len(addr)-1])
 		} else if addr != "" {
 			e.Addrs = []string{addr}
+		}
+		if len(e.Addrs) == 0 && strings.TrimSpace(e.Nick+e.FullName+e.Fcc+e.Comment) == "" {
+			continue // "\t\t( )": nothing, and Save would write a blank line
 		}
 		b.Entries = append(b.Entries, e)
 	}
 	b.sort()
-	return b, sc.Err()
+	return b, rerr
 }
 
 func (b *Book) sort() {
@@ -125,18 +144,25 @@ func (b *Book) Save() error {
 		} else if len(e.Addrs) == 1 {
 			addr = e.Addrs[0]
 		}
-		clean := func(s string) string { return strings.NewReplacer("\t", " ", "\n", " ").Replace(s) }
-		sb.WriteString(strings.Join([]string{clean(e.Nick), clean(e.FullName), clean(addr), clean(e.Fcc), clean(e.Comment)}, "\t"))
+		clean := func(s string) string { return strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s) }
+		// A line that starts with a space continues the line before.
+		nick := strings.TrimLeft(clean(e.Nick), " ")
+		sb.WriteString(strings.Join([]string{nick, clean(e.FullName), clean(addr), clean(e.Fcc), clean(e.Comment)}, "\t"))
 		sb.WriteByte('\n')
 	}
-	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
+	path := b.path
+	// A symlink (dotfiles) stays: write the file it points to.
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := b.path + ".tmp"
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(sb.String()), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, b.path)
+	return os.Rename(tmp, path)
 }
 
 // Path is the file of the book.

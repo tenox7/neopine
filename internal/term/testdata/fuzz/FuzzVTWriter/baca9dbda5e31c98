@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("0\U0001fc8f𑩟0")
+int64(176)
+byte('2')
+bool(false)

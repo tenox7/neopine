@@ -40,3 +40,5 @@ require (
 	github.com/xo/terminfo v1.0.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 )
+
+replace github.com/emersion/go-imap/v2 => ./third_party/go-imap

@@ -2,6 +2,7 @@ package msg
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -10,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/emersion/go-message"
 	gomail "github.com/emersion/go-message/mail"
 
 	"github.com/tenox7/neopine/internal/mail"
@@ -76,14 +77,6 @@ func (d *Draft) Recipients() []string {
 	return out
 }
 
-func toGo(list []mail.Address) []*gomail.Address {
-	out := make([]*gomail.Address, len(list))
-	for i, a := range list {
-		out[i] = &gomail.Address{Name: a.Name, Address: a.Email}
-	}
-	return out
-}
-
 // Build renders the draft as an RFC 5322 message. Bcc is not written.
 func (d *Draft) Build() ([]byte, error) {
 	var h gomail.Header
@@ -91,14 +84,21 @@ func (d *Draft) Build() ([]byte, error) {
 		d.Date = time.Now()
 	}
 	h.SetDate(d.Date)
-	h.SetAddressList("From", toGo([]mail.Address{d.From}))
+	// mail.FormatList, not SetAddressList: net/mail leaves "\\" raw in
+	// encoded names, and readers then fail on the header.
+	h.Set("From", mail.FormatList([]mail.Address{d.From}))
 	if len(d.To) > 0 {
-		h.SetAddressList("To", toGo(d.To))
+		h.Set("To", mail.FormatList(d.To))
 	}
 	if len(d.Cc) > 0 {
-		h.SetAddressList("Cc", toGo(d.Cc))
+		h.Set("Cc", mail.FormatList(d.Cc))
 	}
-	h.SetSubject(d.Subject)
+	if strings.Contains(d.Subject, "=?") {
+		// SetSubject writes ASCII as is, and the reader would decode it.
+		h.Set("Subject", encodeWords(d.Subject))
+	} else {
+		h.SetSubject(d.Subject)
+	}
 	if d.MessageID == "" {
 		if err := h.GenerateMessageIDWithHostname(domainOf(d.From.Email)); err != nil {
 			return nil, err
@@ -117,7 +117,8 @@ func (d *Draft) Build() ([]byte, error) {
 		h.SetText(k, v)
 	}
 
-	body := strings.ReplaceAll(d.Body, "\r\n", "\n")
+	// A lone CR must not go out bare (RFC 5322 2.3): it is a line break.
+	body := strings.ReplaceAll(strings.ReplaceAll(d.Body, "\r\n", "\n"), "\r", "\n")
 	if !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
@@ -126,7 +127,7 @@ func (d *Draft) Build() ([]byte, error) {
 	textHeader := func() gomail.InlineHeader {
 		var th gomail.InlineHeader
 		th.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
-		if isASCII(body) && maxLine(body) <= 998 {
+		if is7bit(body) && maxLine(body) <= 998 {
 			th.Set("Content-Transfer-Encoding", "7bit")
 		} else {
 			th.Set("Content-Transfer-Encoding", "quoted-printable")
@@ -192,6 +193,21 @@ func (d *Draft) Build() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// encodeWords writes s as RFC 2047 B words, for text that would read as
+// encoded words itself.
+func encodeWords(s string) string {
+	var words []string
+	for len(s) > 0 {
+		n := min(len(s), 45)
+		for n < len(s) && n > 1 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		words = append(words, "=?utf-8?b?"+base64.StdEncoding.EncodeToString([]byte(s[:n]))+"?=")
+		s = s[n:]
+	}
+	return strings.Join(words, " ")
+}
+
 func domainOf(email string) string {
 	if i := strings.LastIndexByte(email, '@'); i >= 0 {
 		return email[i+1:]
@@ -202,9 +218,11 @@ func domainOf(email string) string {
 	return "localhost"
 }
 
-func isASCII(s string) bool {
+// is7bit reports text that may go as 7bit: printable ASCII, tab and
+// newline (no NUL or other controls, RFC 5322 2.3).
+func is7bit(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
+		if c := s[i]; c >= 0x7f || c < 0x20 && c != '\t' && c != '\n' {
 			return false
 		}
 	}
@@ -261,9 +279,10 @@ func Reply(p *Parsed, o ReplyOptions) *Draft {
 	}
 	d.Subject = Prefix("Re: ", p.Subject)
 	d.InReplyTo = p.MessageID
-	d.References = append(append([]string{}, p.References...), p.MessageID)
-	if len(d.References) == 1 && d.References[0] == "" {
-		d.References = nil
+	for _, id := range append(append([]string{}, p.References...), p.MessageID) {
+		if id != "" { // an empty one would write "<>"
+			d.References = append(d.References, id)
+		}
 	}
 	if o.Include {
 		who := "you"
@@ -349,18 +368,15 @@ func stripSignature(text string) string {
 // ParseRaw is a helper for backends: it reads the envelope fields of a raw
 // message, for stores that have no server-side envelope (demo, maildir).
 func ParseRaw(raw []byte) (*mail.Envelope, error) {
-	ent, err := message.Read(bytes.NewReader(raw))
-	if ent == nil {
-		return nil, err
-	}
-	p := &Parsed{Header: ent.Header}
+	e := readEntity(raw)
+	p := &Parsed{Header: e.header}
 	p.readHeader()
 	env := &mail.Envelope{
 		Date: p.Date, Subject: p.Subject, From: p.From, To: p.To, Cc: p.Cc,
 		ReplyTo: p.ReplyTo, MessageID: p.MessageID, InReplyTo: p.InReplyTo,
 		Size: int64(len(raw)),
 	}
-	t, _, _ := ent.Header.ContentType()
+	t, _, _ := e.ent.Header.ContentType()
 	if strings.HasPrefix(t, "multipart/mixed") {
 		env.Attachment = true
 	}

@@ -85,9 +85,50 @@ func (itermRenderer) Draw(w io.Writer, img image.Image, _, _ int) error {
 }
 func (itermRenderer) Clear(io.Writer) {}
 
-// DecodeImage decodes PNG, JPEG or GIF data.
+// maxImagePixels is the largest image DecodeImage takes (32 MP, such as
+// 8192x4096). The decoders allocate the whole image from its header, so a
+// tiny file that claims 65535x65535 would take gigabytes. A progressive
+// JPEG also keeps its coefficients (about 12 bytes a pixel): half as many.
+const maxImagePixels = 1 << 25
+
+// DecodeImage decodes PNG, JPEG or GIF data. It refuses an image larger
+// than maxImagePixels before it allocates it.
 func DecodeImage(data []byte) (image.Image, string, error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", err
+	}
+	limit := maxImagePixels
+	if format == "jpeg" && jpegProgressive(data) {
+		limit /= 2
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > limit/cfg.Height {
+		return nil, format, fmt.Errorf("%s image too large: %dx%d", format, cfg.Width, cfg.Height)
+	}
 	return image.Decode(bytes.NewReader(data))
+}
+
+// jpegProgressive reports whether the first frame header of JPEG data is
+// progressive (SOF2, SOF6, SOF10, SOF14).
+func jpegProgressive(data []byte) bool {
+	for i := 2; i+3 < len(data); {
+		if data[i] != 0xff {
+			return false
+		}
+		m := data[i+1]
+		switch {
+		case m == 0xff: // fill byte
+			i++
+			continue
+		case m == 0x01 || m >= 0xd0 && m <= 0xd8: // no length
+			i += 2
+			continue
+		case m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc:
+			return m&3 == 2
+		}
+		i += 2 + (int(data[i+2])<<8 | int(data[i+3]))
+	}
+	return false
 }
 
 // Fit scales img down (never up) to fit maxW x maxH pixels, keeping its
@@ -99,19 +140,21 @@ func Fit(img image.Image, maxW, maxH int) image.Image {
 		return img
 	}
 	scale := min(float64(maxW)/float64(w), float64(maxH)/float64(h))
-	nw, nh := max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))
-	src := image.NewRGBA(b)
-	draw.Draw(src, b, img, b.Min, draw.Src)
+	nw, nh := max(1, min(maxW, int(float64(w)*scale))), max(1, min(maxH, int(float64(h)*scale)))
+	// Convert only the source rows of one target row at a time: a copy
+	// of a big photo in RGBA would take hundreds of megabytes.
+	strip := image.NewRGBA(image.Rect(0, 0, w, (h+nh-1)/nh+1))
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
 	for y := 0; y < nh; y++ {
 		y0, y1 := y*h/nh, max((y+1)*h/nh, y*h/nh+1)
+		draw.Draw(strip, image.Rect(0, 0, w, y1-y0), img, image.Pt(b.Min.X, b.Min.Y+y0), draw.Src)
 		for x := 0; x < nw; x++ {
 			x0, x1 := x*w/nw, max((x+1)*w/nw, x*w/nw+1)
 			var r, g, bl, a, n uint32
-			for sy := y0; sy < y1; sy++ {
+			for sy := 0; sy < y1-y0; sy++ {
 				for sx := x0; sx < x1; sx++ {
-					o := src.PixOffset(b.Min.X+sx, b.Min.Y+sy)
-					p := src.Pix[o : o+4 : o+4]
+					o := strip.PixOffset(sx, sy)
+					p := strip.Pix[o : o+4 : o+4]
 					r += uint32(p[0])
 					g += uint32(p[1])
 					bl += uint32(p[2])
@@ -148,6 +191,11 @@ func (v *ImageView) Run() error {
 	if out == nil {
 		out = os.Stdout
 	}
+	if vw, ok := out.(*VTWriter); ok && !vw.Pass {
+		// The UI's output in VT mode is the VT filter, which drops DCS:
+		// sixel goes to the terminal itself (the caption is ASCII).
+		out = vw.w
+	}
 	r := Renderers[v.Protocol]
 	if r == nil {
 		return fmt.Errorf("no image protocol %q", v.Protocol)
@@ -172,7 +220,7 @@ func (v *ImageView) Run() error {
 		return err
 	}
 	b := img.Bounds()
-	caption := fmt.Sprintf("%s  %dx%d %s  -  press any key", v.Title, b.Dx(), b.Dy(), strings.ToUpper(format))
+	caption := fmt.Sprintf("%s  %dx%d %s  -  press any key", noControls(v.Title), b.Dx(), b.Dy(), strings.ToUpper(format))
 	if v.VT {
 		caption = ToASCII(caption, false)
 	}
@@ -184,6 +232,17 @@ func (v *ImageView) Run() error {
 	r.Clear(out)
 	io.WriteString(out, "\x1b[H\x1b[2J")
 	return nil
+}
+
+// noControls replaces control characters (C0, DEL, C1) with '?': the
+// title is a file name from a mail and goes straight to the terminal.
+func noControls(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r >= 0x7f && r < 0xa0 {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
 }
 
 // waitKey reads one key press in raw mode.

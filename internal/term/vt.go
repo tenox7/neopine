@@ -52,10 +52,10 @@ var asciiMap = map[rune]string{
 func ToASCII(s string, boxes bool) string { return ASCII.Text(s, boxes) }
 
 func asciiCluster(cl string, w int, boxes bool) string {
-	r, size := utf8.DecodeRuneInString(cl)
-	if size == len(cl) && r < 0x80 {
-		return cl
+	if isASCII(cl) {
+		return cl // also CR LF, one cluster of width 0
 	}
+	r, size := utf8.DecodeRuneInString(cl)
 	if w <= 0 {
 		return ""
 	}
@@ -110,15 +110,15 @@ func padTo(s string, w int) string {
 // With Pass set it changes only the text, for a terminal emulator that
 // knows the sequences but not UTF-8.
 type VTWriter struct {
-	mu   sync.Mutex
-	w    io.Writer
-	out  bytes.Buffer
-	text bytes.Buffer // printable run awaiting translation
-	seq  bytes.Buffer // escape sequence being parsed
-	st   int
-	g1   bool // SO is in effect
-	// current attributes
-	bold, under, blink, rev bool
+	mu    sync.Mutex
+	w     io.Writer
+	out   bytes.Buffer
+	text  bytes.Buffer // printable run awaiting translation
+	seq   bytes.Buffer // escape sequence being parsed
+	st    int
+	g1    bool    // SO is in effect
+	attr  vtAttrs // current attributes
+	saved vtAttrs // saved by DECSC (ESC 7)
 	// Boxes false draws line drawing with ASCII (+-|) instead of DEC graphics.
 	Boxes bool
 	// Charset is the terminal's character set; nil is 7-bit ASCII here.
@@ -127,14 +127,23 @@ type VTWriter struct {
 	Pass bool
 }
 
+// vtAttrs are the SGR attributes a VT has.
+type vtAttrs struct{ bold, under, blink, rev bool }
+
+// Parser states. They follow the DEC parser (vt100.net/emu/dec_ansi_parser):
+// ESC starts a new sequence in any state, CAN and SUB cancel any
+// sequence, and C0 controls inside a sequence run at once.
 const (
 	stGround = iota
 	stEsc
 	stEscInter
 	stCSI
-	stString    // OSC, DCS, APC, PM, SOS: skip until ST (or BEL for OSC)
-	stStringEsc // ESC seen inside a string
+	stCSIIgnore // a bad byte in a CSI: skip to its final byte
+	stString    // OSC, DCS, APC, PM, SOS: skip until ST (or BEL)
 )
+
+// maxSeq is the longest control sequence kept; a longer one is dropped.
+const maxSeq = 256
 
 // NewVTWriter wraps w for a VT terminal.
 func NewVTWriter(w io.Writer) *VTWriter { return &VTWriter{w: w, Boxes: true} }
@@ -164,6 +173,21 @@ func (v *VTWriter) Close() error { return nil }
 // DEC Special Graphics, G0 = ASCII, SI.
 func (v *VTWriter) Init() string { return "\x1b F\x1b(B\x1b)0\x0f" }
 
+// Resume sets the terminal up again after another program used it (an
+// editor, a shell command), and the filter's state to match: that program
+// may have left SO, attributes or G1 changed.
+func (v *VTWriter) Resume() error {
+	if v.Pass {
+		return nil
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.g1, v.attr, v.saved, v.st = false, vtAttrs{}, vtAttrs{}, stGround
+	v.seq.Reset()
+	_, err := io.WriteString(v.w, v.Init()+"\x1b[0m")
+	return err
+}
+
 // Reset returns the bytes that leave the terminal clean on exit.
 func (v *VTWriter) Reset() string { return "\x0f\x1b[0m\x1b[?25h" }
 
@@ -172,11 +196,7 @@ func (v *VTWriter) Write(p []byte) (int, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for _, c := range p {
-		if v.Pass {
-			v.pass(c)
-		} else {
-			v.feed(c)
-		}
+		v.step(c)
 	}
 	// A character cut by the end of this write waits for the next one.
 	t := v.text.Bytes()
@@ -197,131 +217,158 @@ func (v *VTWriter) Write(p []byte) (int, error) {
 		v.out.WriteByte(0x0f) // always end a write in G0
 		v.g1 = false
 	}
-	_, err := v.w.Write(v.out.Bytes())
+	n, err := v.w.Write(v.out.Bytes())
+	if err == nil && n < v.out.Len() {
+		err = io.ErrShortWrite
+	}
 	v.out.Reset()
 	return len(p), err
 }
 
-func (v *VTWriter) feed(c byte) {
+// step runs one byte through the parser. In VT mode it keeps only what a
+// VT knows; with Pass it sends every byte of a sequence as it is.
+func (v *VTWriter) step(c byte) {
+	switch c {
+	case 0x1b: // a new sequence, in any state
+		v.flushText()
+		v.raw(c)
+		v.seq.Reset()
+		v.st = stEsc
+		return
+	case 0x18, 0x1a: // CAN, SUB: cancel the sequence
+		v.flushText()
+		v.raw(c)
+		v.st = stGround
+		return
+	}
+	printable := c >= 0x20 && c != 0x7f
 	switch v.st {
 	case stGround:
-		switch {
-		case c == 0x1b:
-			v.flushText()
-			v.seq.Reset()
-			v.st = stEsc
-		case c < 0x20 || c == 0x7f:
-			v.flushText()
-			switch c {
-			case '\r', '\n', '\b', '\t', '\a':
-				v.shiftIn()
-				v.out.WriteByte(c)
-			}
-		default:
-			v.text.WriteByte(c)
-		}
-	case stEsc:
-		v.seq.WriteByte(c)
-		switch {
-		case c == '[':
-			v.st = stCSI
-		case c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X':
-			v.st = stString
-		case c >= 0x20 && c <= 0x2f:
-			v.st = stEscInter
-		default:
-			v.escFinal(c)
-			v.st = stGround
-		}
-	case stEscInter:
-		v.seq.WriteByte(c)
-		if c >= 0x30 {
-			// Charset designations are ours to manage; drop the rest too
-			// except S7C1T.
-			if v.seq.String() == " F" {
-				v.out.WriteString("\x1b F")
-			}
-			v.st = stGround
-		}
-	case stCSI:
-		v.seq.WriteByte(c)
-		if c >= 0x40 && c <= 0x7e {
-			v.csi(v.seq.String()[1:]) // without the '['
-			v.st = stGround
-		}
-	case stString:
-		switch c {
-		case 0x07:
-			v.st = stGround
-		case 0x1b:
-			v.st = stStringEsc
-		}
-	case stStringEsc:
-		if c == '\\' {
-			v.st = stGround
-		} else {
-			v.st = stString
-		}
-	}
-}
-
-// pass copies escape sequences and controls unchanged; only the text
-// between them is translated.
-func (v *VTWriter) pass(c byte) {
-	if v.st == stGround {
-		if c >= 0x20 && c != 0x7f {
+		if printable {
 			v.text.WriteByte(c)
 			return
 		}
 		v.flushText()
-		if c == 0x1b {
-			v.st = stEsc
+		v.control(c)
+	case stString:
+		switch {
+		case c == 0x07:
+			v.flushText()
+			v.raw(c)
+			v.st = stGround
+		case printable && v.Pass:
+			// A title is text too: in the charset, and a UTF-8 byte
+			// such as 0x9c (ST on 8-bit terminals) cannot end it early.
+			v.text.WriteByte(c)
+		default:
+			v.flushText()
+			v.raw(c)
 		}
+	default:
+		switch {
+		case c < 0x20:
+			v.control(c)
+		case c == 0x7f:
+			v.raw(c)
+		default:
+			v.seqByte(c)
+		}
+	}
+}
+
+// raw sends a byte of a sequence in pass mode; the VT filter drops it.
+func (v *VTWriter) raw(c byte) {
+	if v.Pass {
+		v.out.WriteByte(c)
+	}
+}
+
+// control runs a C0 control. The VT filter keeps the ones that move the
+// cursor or ring.
+func (v *VTWriter) control(c byte) {
+	if v.Pass {
 		v.out.WriteByte(c)
 		return
 	}
-	v.out.WriteByte(c)
+	switch c {
+	case '\r', '\n', '\b', '\t', '\a':
+		v.shiftIn()
+		v.out.WriteByte(c)
+	}
+}
+
+// seqByte takes a byte (0x20 and up, not DEL) of an escape or control
+// sequence.
+func (v *VTWriter) seqByte(c byte) {
 	switch v.st {
-	case stEsc:
+	case stEsc, stEscInter:
+		if c >= 0x80 { // not a sequence: the byte is text
+			v.st = stGround
+			v.text.WriteByte(c)
+			return
+		}
+		v.raw(c)
+		v.seq.WriteByte(c)
 		switch {
+		case c <= 0x2f:
+			v.st = stEscInter
+		case v.st == stEscInter:
+			// Charset designations are ours to manage; drop the rest too
+			// except S7C1T.
+			if !v.Pass && v.seq.String() == " F" {
+				v.out.WriteString("\x1b F")
+			}
+			v.st = stGround
 		case c == '[':
 			v.st = stCSI
 		case c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X':
 			v.st = stString
-		case c >= 0x20 && c <= 0x2f:
-			v.st = stEscInter
 		default:
-			v.st = stGround
-		}
-	case stEscInter:
-		if c >= 0x30 {
+			if !v.Pass {
+				v.escFinal(c)
+			}
 			v.st = stGround
 		}
 	case stCSI:
-		if c >= 0x40 && c <= 0x7e {
+		v.raw(c)
+		switch {
+		case c >= 0x80 || v.seq.Len() >= maxSeq:
+			v.st = stCSIIgnore
+		case c >= 0x40:
+			v.seq.WriteByte(c)
+			if !v.Pass {
+				v.csi(v.seq.String()[1:]) // without the '['
+			}
 			v.st = stGround
+		default:
+			v.seq.WriteByte(c)
 		}
-	case stString:
-		switch c {
-		case 0x07:
+	case stCSIIgnore:
+		v.raw(c)
+		if c >= 0x40 && c < 0x80 {
 			v.st = stGround
-		case 0x1b:
-			v.st = stStringEsc
-		}
-	case stStringEsc:
-		if c == '\\' {
-			v.st = stGround
-		} else {
-			v.st = stString
 		}
 	}
 }
 
 func (v *VTWriter) escFinal(c byte) {
 	switch c {
-	case '7', '8', 'M', 'D', 'E', '=', '>', 'c':
-		v.out.WriteByte(0x1b)
-		v.out.WriteByte(c)
+	case '7': // DECSC saves the shift state and attributes too
+		v.shiftIn()
+		v.saved = v.attr
+	case '8': // DECRC: G0 again (saved above), the saved attributes
+		v.g1 = false
+		v.attr = v.saved
+	case 'c': // RIS resets all: set the terminal up again after it
+		v.g1, v.attr, v.saved = false, vtAttrs{}, vtAttrs{}
+	case 'M', 'D', 'E', '=', '>':
+	default:
+		return
+	}
+	v.out.WriteByte(0x1b)
+	v.out.WriteByte(c)
+	if c == 'c' {
+		v.out.WriteString(v.Init())
 	}
 }
 
@@ -370,23 +417,23 @@ func (v *VTWriter) sgr(params string) {
 		n, _ := strconv.Atoi(strings.SplitN(ps[i], ":", 2)[0])
 		switch n {
 		case 0:
-			v.bold, v.under, v.blink, v.rev = false, false, false, false
+			v.attr = vtAttrs{}
 		case 1:
-			v.bold = true
+			v.attr.bold = true
 		case 4:
-			v.under = true
+			v.attr.under = true
 		case 5, 6:
-			v.blink = true
+			v.attr.blink = true
 		case 7:
-			v.rev = true
+			v.attr.rev = true
 		case 21, 22:
-			v.bold = false
+			v.attr.bold = false
 		case 24:
-			v.under = false
+			v.attr.under = false
 		case 25:
-			v.blink = false
+			v.attr.blink = false
 		case 27:
-			v.rev = false
+			v.attr.rev = false
 		case 38, 48, 58: // extended colors: skip their arguments
 			if i+1 < len(ps) {
 				switch ps[i+1] {
@@ -399,16 +446,16 @@ func (v *VTWriter) sgr(params string) {
 		}
 	}
 	s := "\x1b[0"
-	if v.bold {
+	if v.attr.bold {
 		s += ";1"
 	}
-	if v.under {
+	if v.attr.under {
 		s += ";4"
 	}
-	if v.blink {
+	if v.attr.blink {
 		s += ";5"
 	}
-	if v.rev {
+	if v.attr.rev {
 		s += ";7"
 	}
 	v.out.WriteString(s + "m")
@@ -428,6 +475,11 @@ func (v *VTWriter) flushText() {
 	}
 	s := v.text.String()
 	v.text.Reset()
+	if isASCII(s) { // the text holds no controls
+		v.shiftIn()
+		v.out.WriteString(s)
+		return
+	}
 	g := uniseg.NewGraphemes(s)
 	for g.Next() {
 		cl := g.Str()

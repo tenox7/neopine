@@ -4,6 +4,9 @@ package mailfile
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
+	"os"
 	"strings"
 	"time"
 
@@ -121,4 +124,37 @@ func Matches(m *mail.Message, q mail.Query) bool {
 	return has(text, q.Text) && has(mail.FormatDisplay(e.From), q.From) &&
 		has(mail.FormatDisplay(e.To)+" "+mail.FormatDisplay(e.Cc), q.To) &&
 		has(e.Subject, q.Subject) && has(body, q.Body)
+}
+
+// Rename moves the file src to dst, as os.Rename, but never replaces a
+// file at dst: a message there would be lost. It links dst, then removes
+// src. When dst exists, the error matches fs.ErrExist. Where there are no
+// hard links, it checks dst first, then renames.
+func Rename(src, dst string) error {
+	err := os.Link(src, dst)
+	if err == nil {
+		if err := os.Remove(src); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if _, serr := os.Lstat(dst); serr == nil {
+		return &fs.PathError{Op: "rename", Path: dst, Err: fs.ErrExist}
+	}
+	if _, serr := os.Lstat(src); serr != nil {
+		return serr // src went away: not a link problem
+	}
+	return os.Rename(src, dst)
+}
+
+// SyncDir syncs a directory, so a new or renamed file in it stays after
+// a crash.
+func SyncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
 }

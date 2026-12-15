@@ -23,7 +23,13 @@ func Rewrite(f *os.File, path string, off int64, tempDir string, write func(w io
 	if err := os.MkdirAll(tempDir, 0o700); err != nil {
 		return 0, err
 	}
-	tmp, err := os.CreateTemp(tempDir, "rewrite-*")
+	// The name says which mailbox and where: when NeoPine is killed
+	// while it copies the text back, this file has the whole new text.
+	name := safeName(path)
+	if len(name) > 100 {
+		name = name[len(name)-100:]
+	}
+	tmp, err := os.CreateTemp(tempDir, fmt.Sprintf("%s.from-byte-%d.rewrite-*", name, off))
 	if err != nil {
 		return 0, err
 	}

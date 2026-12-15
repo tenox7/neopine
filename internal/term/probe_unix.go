@@ -36,21 +36,16 @@ func (c *Caps) Probe(timeout time.Duration) {
 	q.WriteString("\x1b[c") // DA1: every VT answers, so it ends the reply
 	os.Stdout.WriteString(q.String())
 
-	reply := readUntil(fd, 'c', timeout)
-	if strings.Contains(reply, "\x1b_Gi=31;OK") {
-		c.Kitty = true
-	}
-	if i := strings.LastIndex(reply, "\x1b[?"); i >= 0 {
-		c.parseDA1(reply[i:])
-	}
+	c.parseReply(readUntil(fd, 'c', timeout))
 }
 
 // readUntil reads the reply to a query until the final byte of the DA1
-// answer, or the timeout.
+// answer, or the timeout. It reads one byte at a time, so keys typed
+// after the answer stay for the UI.
 func readUntil(fd int, final byte, timeout time.Duration) string {
 	deadline := time.Now().Add(timeout)
 	var buf []byte
-	b := make([]byte, 256)
+	b := make([]byte, 1)
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {

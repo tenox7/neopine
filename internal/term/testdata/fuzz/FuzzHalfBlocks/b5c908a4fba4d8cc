@@ -1,0 +1,7 @@
+go test fuzz v1
+byte('\x1d')
+uint16(3)
+uint16(74)
+int(53)
+int(46)
+int64(9)

@@ -353,8 +353,9 @@ func (a *App) export(f *Folder, uid mail.UID) tea.Cmd {
 		if name == "" {
 			name = "message"
 		}
-		p := a.Input("EXPORT (copy message) to file: ", filepath.Join(dir, name+".eml"), func(a *App, v string) tea.Cmd {
-			path := config.Expand(strings.TrimSpace(v))
+		def := filepath.Join(dir, name+".eml")
+		p := a.Input("EXPORT (copy message) to file: ", def, func(a *App, v string) tea.Cmd {
+			path := expandPath(v, def)
 			if err := os.WriteFile(path, c.raw.Raw, 0o600); err != nil {
 				a.Error("%v", err)
 				return nil
@@ -385,15 +386,26 @@ func dirExists(p string) bool {
 
 func safeFileName(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(`/\:*?"<>|`, r) || r < 32 {
+		if strings.ContainsRune(`/\:*?"<>|$~`, r) || r < 32 || r == 0x7f {
 			return '_'
 		}
 		return r
 	}, strings.TrimSpace(s))
-	if len(s) > 60 {
-		s = s[:60]
+	if r := []rune(s); len(r) > 60 {
+		s = string(r[:60]) // whole characters
 	}
-	return s
+	return strings.TrimLeft(s, ".") // no hidden file, no ".."
+}
+
+// expandPath is config.Expand for a path the user typed. A default made
+// from mail (a subject, an attachment name) that the user did not change
+// is used as it is: "$HOME" in a name must not pick another folder.
+func expandPath(v, def string) string {
+	v = strings.TrimSpace(v)
+	if v == def {
+		return v
+	}
+	return config.Expand(v)
 }
 
 func (a *App) pipe(f *Folder, uid mail.UID) tea.Cmd {
@@ -434,10 +446,14 @@ func (a *App) takeAddr(e *mail.Envelope) tea.Cmd {
 		a.Error("No address to take")
 		return nil
 	}
+	if a.book == nil {
+		a.Error("No address book")
+		return nil
+	}
 	from := e.From[0]
 	nick := strings.ToLower(strings.Fields(from.Display() + " x")[0])
 	nick = strings.Trim(nick, `"'<>,.`)
-	a.Input(fmt.Sprintf("Nickname for %s: ", from.String()), nick, func(a *App, v string) tea.Cmd {
+	a.Input(fmt.Sprintf("Nickname for %s: ", from.DisplayString()), nick, func(a *App, v string) tea.Cmd {
 		v = strings.TrimSpace(v)
 		if v == "" {
 			return nil
@@ -623,7 +639,7 @@ func (a *App) runExternal(c config.Command, input []byte, vars map[string]string
 	}
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Env = env
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	return a.execTerm(cmd, func(err error) tea.Msg {
 		if path != "" {
 			os.Remove(path)
 		}

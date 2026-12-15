@@ -1,13 +1,17 @@
 package discover
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 const exampleXML = `<?xml version="1.0"?>
@@ -240,5 +244,41 @@ func TestBodyLimit(t *testing.T) {
 	fx.files["/ispdb/big.example"] = ispXML + strings.Repeat(" ", maxBody)
 	if r := fx.ispdb(context.Background(), "big.example", "a@big.example", "x"); r != nil {
 		t.Fatalf("oversize body accepted: %+v", r)
+	}
+}
+
+// TestGzipBomb: an autoconfig server that sends 256 MB of XML packed into
+// a small gzip body. The HTTP client unpacks it; only maxBody is read.
+func TestGzipBomb(t *testing.T) {
+	var packed bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&packed, gzip.BestCompression)
+	zw.Write([]byte(ispXML))
+	zeros := make([]byte, 1<<20)
+	for range 256 {
+		zw.Write(zeros)
+	}
+	zw.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			t.Error("the client does not unpack gzip: this test checks nothing")
+		}
+		w.Header().Set("Content-Type", "text/xml")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write(packed.Bytes())
+	}))
+	defer ts.Close()
+	f := &Finder{HTTP: ts.Client()}
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	start := time.Now()
+	if r := f.fetchConfig(context.Background(), ts.URL+"/bomb", "a@bomb.example"); r != nil {
+		t.Fatalf("bomb accepted: %+v", r)
+	}
+	runtime.ReadMemStats(&m1)
+	if alloc := m1.TotalAlloc - m0.TotalAlloc; alloc > 16<<20 {
+		t.Errorf("allocated %d MB for a %d KB body", alloc>>20, packed.Len()>>10)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v", d)
 	}
 }

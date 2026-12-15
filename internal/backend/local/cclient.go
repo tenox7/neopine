@@ -71,13 +71,29 @@ func IsSystem(f mail.Flag) bool {
 	return false
 }
 
+// KeywordOK tells whether a keyword can be kept in a mailbox file: an
+// IMAP atom of at most 64 bytes (c-client MAXUSERFLAG), and no comma.
+// The files keep keywords in lists split by blanks or commas, or one a
+// line: a blank or line end in one would break the list.
+func KeywordOK(f mail.Flag) bool {
+	if f == "" || len(f) > 64 {
+		return false
+	}
+	for i := 0; i < len(f); i++ {
+		if c := f[i]; c <= ' ' || c == 0x7f || strings.IndexByte(`()[]{}%*"\,`, c) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // UserFlags turns the keywords of fs into c-client user flag bits: bit i
 // is keywords[i]. A keyword not in the list is added to it when there is
-// room (c-client has 30); else it is lost.
+// room (c-client has 30); else it is lost, as one KeywordOK refuses.
 func UserFlags(fs mail.Flags, keywords *[]string) uint32 {
 	var b uint32
 	for f, on := range fs {
-		if !on || IsSystem(f) || f == `\Recent` {
+		if !on || IsSystem(f) || !KeywordOK(f) {
 			continue
 		}
 		i := indexOf(*keywords, string(f))
@@ -112,6 +128,16 @@ func indexOf(list []string, s string) int {
 
 // c-client internal date, as in MBX, Tenex and MTX: " 2-Dec-1992 05:53:22 -0700".
 const cclientDate = "_2-Jan-2006 15:04:05 -0700"
+
+// CleanDate is the arrival date to write: the time now when t is zero or
+// its year has not 4 digits. The formats cannot write such a year, and
+// a record or From line they cannot read again hides the message.
+func CleanDate(t time.Time) time.Time {
+	if t.IsZero() || t.Year() < 1 || t.Year() > 9999 {
+		return time.Now()
+	}
+	return t
+}
 
 // FormatDate writes a c-client internal date.
 func FormatDate(t time.Time) string { return t.Format(cclientDate) }

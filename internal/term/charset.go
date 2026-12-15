@@ -2,6 +2,7 @@ package term
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -86,9 +87,11 @@ func LookupCharset(name string) (*Charset, error) {
 // LocaleCodeset returns the character set the locale (LC_ALL, LC_CTYPE,
 // LANG) names: "UTF-8", "ISO8859-1", "ascii" for C and POSIX, or "" when
 // no locale is set or it names no codeset.
-func LocaleCodeset() string {
+func LocaleCodeset() string { return localeCodeset(os.Getenv) }
+
+func localeCodeset(getenv func(string) string) string {
 	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
-		v := os.Getenv(k)
+		v := getenv(k)
 		if v == "" {
 			continue
 		}
@@ -170,9 +173,17 @@ func NewInput(f *os.File, cs *Charset) *Input { return &Input{f: f, cs: cs} }
 
 // Read does one read of the terminal, so that it never holds bytes back
 // (the reader waits for the terminal to be ready, not for this buffer).
+// p must hold at least 3 bytes, the UTF-8 of one key byte; a smaller p
+// gives io.ErrShortBuffer and reads nothing.
 func (in *Input) Read(p []byte) (int, error) {
-	if len(p) < 3 || !in.cs.EightBit() {
+	if !in.cs.EightBit() {
 		return in.f.Read(p)
+	}
+	if len(p) < 3 {
+		if len(p) == 0 {
+			return 0, nil
+		}
+		return 0, io.ErrShortBuffer
 	}
 	n := len(p) / 3 // a byte gives at most 3 bytes of UTF-8
 	if cap(in.buf) < n {

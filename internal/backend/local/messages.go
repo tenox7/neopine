@@ -364,6 +364,9 @@ func (s *Store) DeleteFolder(_ context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	if !s.inRoot(p) {
+		return fmt.Errorf("%s: NeoPine deletes only folders in %s", name, s.root)
+	}
 	f, err := Detect(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%s: %w", name, mail.ErrNoFolder)
@@ -395,6 +398,14 @@ func (s *Store) RenameFolder(_ context.Context, from, to string) error {
 	dst, err := s.path(to)
 	if err != nil {
 		return err
+	}
+	if !s.inRoot(src) || !s.inRoot(dst) {
+		return fmt.Errorf("NeoPine renames only folders in %s", s.root)
+	}
+	if _, err := Detect(src); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%s: %w", from, mail.ErrNoFolder)
+	} else if err != nil {
+		return fmt.Errorf("%s: %w", from, err) // not a mailbox: a file of another program
 	}
 	if _, err := os.Lstat(dst); err == nil {
 		return fmt.Errorf("%s: already exists", to)

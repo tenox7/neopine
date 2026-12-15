@@ -531,6 +531,15 @@ func (b *Box) record(e *entry) ([]byte, error) {
 		}
 		b.dfd, b.dfile = f, e.file
 	}
+	// The index gives the sizes: check them against the file before
+	// making a buffer that big.
+	fi, err := b.dfd.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if end := int64(e.pos) + int64(e.hpos); end+int64(e.hsiz) > fi.Size() || end+int64(e.size) > fi.Size() || e.hsiz > e.size {
+		return nil, fmt.Errorf("%s: message UID %x runs past the end of its file", b.dir, e.uid)
+	}
 	buf := make([]byte, int(e.hpos)+int(e.hsiz))
 	if _, err := b.dfd.ReadAt(buf, int64(e.pos)); err != nil {
 		return nil, fmt.Errorf("%s: message UID %x: %w", b.dir, e.uid, err)
@@ -727,17 +736,11 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	if err := b.refresh(l); err != nil {
 		return err
 	}
-	seq := modseq(b.metaSeq)
-	if b.idxSeq > seq {
-		seq = b.idxSeq + 1
-	}
-	if b.statSeq > seq {
-		seq = b.statSeq + 1
-	}
-	if date.IsZero() {
-		date = time.Now()
-	}
-	e := &entry{uid: b.last + 1, date: mixDate(date), size: uint32(len(raw)), mod: seq}
+	// More than all three: an index written again under its old number
+	// is not read by other programs, and their next write drops the
+	// new message.
+	seq := modseq(max(b.metaSeq, b.idxSeq, b.statSeq))
+	e := &entry{uid: b.last + 1, date: mixDate(local.CleanDate(date)), size: uint32(len(raw)), mod: seq}
 	rec := fmt.Sprintf("%s%08x:%s:%08x:\r\n", msgTok, e.uid, e.date, e.size)
 	e.hpos = uint32(len(rec))
 	e.hsiz = e.size

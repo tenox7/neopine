@@ -41,11 +41,24 @@ func HTMLToStyled(src string) (string, []string) { return renderHTML(src, true) 
 
 func renderHTML(src string, styled bool) (string, []string) {
 	doc, err := html.Parse(strings.NewReader(src))
-	if err != nil {
-		return src, FindLinks(src)
-	}
+	return renderDoc(doc, err, src, styled)
+}
+
+// renderBoth is HTMLToText and HTMLToStyled with one parse.
+func renderBoth(src string) (text, styled string, links []string) {
+	doc, err := html.Parse(strings.NewReader(src))
+	text, links = renderDoc(doc, err, src, false)
+	styled, _ = renderDoc(doc, err, src, true)
+	return text, styled, links
+}
+
+func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []string) {
 	r := &htmlRenderer{styled: styled}
-	r.walk(doc)
+	if err != nil {
+		r.tokens(src)
+	} else {
+		r.walk(doc)
+	}
 	r.flushLine()
 	text := strings.TrimRight(collapseBlank(r.out.String()), "\n")
 	if len(r.links) > 0 {
@@ -58,6 +71,43 @@ func renderHTML(src string, styled bool) (string, []string) {
 		text = b.String()
 	}
 	return text, r.links
+}
+
+// tokens renders HTML that html.Parse refuses (nested more than 512
+// deep): the text and the line breaks, without styles and links.
+func (r *htmlRenderer) tokens(src string) {
+	z := html.NewTokenizer(strings.NewReader(src))
+	skip := 0 // inside script, style, head
+	for {
+		tt := z.Next()
+		switch tt {
+		case html.ErrorToken:
+			return
+		case html.TextToken:
+			if skip == 0 {
+				r.text(string(z.Text()))
+			}
+		case html.StartTagToken, html.EndTagToken:
+			name, _ := z.TagName()
+			switch atom.Lookup(name) {
+			case atom.Script, atom.Style, atom.Head, atom.Title, atom.Noscript, atom.Template:
+				if tt == html.StartTagToken {
+					skip++
+				} else if skip > 0 {
+					skip--
+				}
+			case atom.Br:
+				r.newline()
+			case atom.P, atom.Div, atom.Tr, atom.Li, atom.Table, atom.Blockquote, atom.Pre, atom.Ul, atom.Ol,
+				atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+				r.flushLine()
+			}
+		case html.SelfClosingTagToken:
+			if name, _ := z.TagName(); atom.Lookup(name) == atom.Br {
+				r.newline()
+			}
+		}
+	}
 }
 
 type htmlRenderer struct {
@@ -125,15 +175,9 @@ func (r *htmlRenderer) text(s string) {
 func startsSpace(s string) bool { return s != "" && strings.ContainsRune(" \t\n\r\f", rune(s[0])) }
 func endsSpace(s string) bool   { return s != "" && strings.ContainsRune(" \t\n\r\f", rune(s[len(s)-1])) }
 
-// stripCtl drops control characters, so mail cannot fake style marks.
-func stripCtl(s string) string {
-	return strings.Map(func(c rune) rune {
-		if c < 0x20 && !strings.ContainsRune("\t\n\r\f", c) || c == 0x7f {
-			return -1
-		}
-		return c
-	}, s)
-}
+// stripCtl drops control characters (see cleanText), so mail cannot
+// fake style marks or send terminal escapes.
+func stripCtl(s string) string { return cleanText(s) }
 
 // flushLine ends the line. Its style marks are balanced: a style open at
 // the end is closed, and opened again on the next line.
@@ -230,6 +274,7 @@ func (r *htmlRenderer) block() {
 }
 
 func (r *htmlRenderer) addLink(href string) int {
+	href = cleanLine(href)
 	if r.linkIdx == nil {
 		r.linkIdx = map[string]int{}
 	}

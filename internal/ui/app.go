@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,7 @@ type Options struct {
 
 // App is the Bubble Tea model.
 type App struct {
+	afterExec func()         // after an editor or command ran on the terminal
 	closing   sync.WaitGroup // stores closing at quit
 	closeErrs sync.Map       // account name -> error from Close
 	cfg       *config.Config
@@ -131,6 +133,24 @@ type composeToMsg struct{ to string }
 
 // SetSend gives the app the program's Send, for background goroutines.
 func (a *App) SetSend(f func(tea.Msg)) { a.send = f }
+
+// SetAfterExec sets what runs after an editor or command used the
+// terminal (the VT filter sets the terminal up again).
+func (a *App) SetAfterExec(f func()) { a.afterExec = f }
+
+// execTerm runs cmd on the real terminal. Bubble Tea would give it its own
+// input and output, which are filters (VT mode, 8-bit charsets) and not a
+// terminal: the editor would see pipes.
+func (a *App) execTerm(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	after := a.afterExec
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		if after != nil {
+			after()
+		}
+		return done(err)
+	})
+}
 
 // Init starts connecting every account.
 func (a *App) Init() tea.Cmd {
@@ -566,6 +586,12 @@ func (a *App) renderKeyMenu() [2]string {
 		label := a.th.T(k.Label)
 		name := a.th.T(k.Name)
 		lw := msg.Width(label)
+		if lw+1 > cellw {
+			// A narrow terminal: the key alone, cut to the cell.
+			label = msg.Truncate(label, cellw, "")
+			rows[row].WriteString(a.th.KeyName.Render(label) + strings.Repeat(" ", max(0, cellw-msg.Width(label))))
+			continue
+		}
 		name = msg.Truncate(name, max(0, cellw-lw-2), "")
 		cell := a.th.KeyName.Render(label) + " " + a.th.KeyLabel.Render(name)
 		pad := cellw - lw - 1 - msg.Width(name)
@@ -674,8 +700,9 @@ func (a *App) View() tea.View {
 	case a.prompt != nil && curX >= 0:
 		v.Cursor = tea.NewCursor(min(curX, a.w-1), a.h-3)
 	default:
-		if x, y, ok := a.top().Cursor(a); ok {
-			v.Cursor = tea.NewCursor(x, y+1)
+		// A cursor below the body area (a tiny terminal) stays hidden.
+		if x, y, ok := a.top().Cursor(a); ok && y >= 0 && y < bodyH {
+			v.Cursor = tea.NewCursor(min(max(0, x), a.w-1), y+1)
 		}
 	}
 	return v

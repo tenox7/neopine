@@ -109,7 +109,7 @@ func (a *App) Compose(d *msg.Draft, reply *replyInfo) tea.Cmd {
 		s.focus = 0
 	}
 	a.Push(s)
-	return s.autosaveTick()
+	return s.autosaveTick(a)
 }
 
 func (a *App) signature(ac *Account) string {
@@ -597,7 +597,7 @@ func (s *ComposeScreen) Update(a *App, m tea.Msg) tea.Cmd {
 			return nil
 		}
 		s.autosave(a)
-		return s.autosaveTick()
+		return s.autosaveTick(a)
 	case postponedMsg:
 		if m.s != s {
 			return nil
@@ -726,7 +726,7 @@ func (s *ComposeScreen) altEdit(a *App) tea.Cmd {
 		return nil
 	}
 	cmd := exec.Command("sh", "-c", editorCommand(a)+` "$1"`, "sh", path)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	return a.execTerm(cmd, func(err error) tea.Msg {
 		data, rerr := os.ReadFile(path)
 		if err == nil {
 			err = rerr
@@ -758,7 +758,7 @@ func (s *ComposeScreen) spell(a *App) tea.Cmd {
 		args = []string{"check", path}
 	}
 	cmd := exec.Command(checker, args...)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	return a.execTerm(cmd, func(err error) tea.Msg {
 		data, rerr := os.ReadFile(path)
 		if err == nil {
 			err = rerr

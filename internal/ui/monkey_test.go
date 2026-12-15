@@ -1,0 +1,420 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/zalando/go-keyring"
+
+	"github.com/tenox7/neopine/internal/config"
+	"github.com/tenox7/neopine/internal/mail"
+)
+
+// TestMonkey presses random keys, pastes random text, clicks and resizes
+// the real App on a demo account. Rules after each event: no panic, no
+// hang, the screen fits the terminal, and no message is gone without a copy
+// in DataDir()/removed.
+//
+//	NEOPINE_MONKEY_STEPS  events per seed (default 1500, short 300)
+//	NEOPINE_MONKEY_SEEDS  seeds to run (default 4)
+//	NEOPINE_MONKEY_SEED   run only this seed
+func TestMonkey(t *testing.T) {
+	steps, seeds := 1500, 4
+	if testing.Short() {
+		steps, seeds = 300, 2
+	}
+	if n, err := strconv.Atoi(os.Getenv("NEOPINE_MONKEY_STEPS")); err == nil {
+		steps = n
+	}
+	if n, err := strconv.Atoi(os.Getenv("NEOPINE_MONKEY_SEEDS")); err == nil {
+		seeds = n
+	}
+	list := make([]uint64, seeds)
+	for i := range list {
+		list[i] = rand.Uint64()
+	}
+	if n, err := strconv.ParseUint(os.Getenv("NEOPINE_MONKEY_SEED"), 10, 64); err == nil {
+		list = []uint64{n}
+	}
+	for _, seed := range list {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) { monkey(t, seed, steps) })
+	}
+}
+
+// sandbox keeps the App away from the user's files and programs: HOME,
+// TMPDIR and the working folder are temporary, and PATH is empty, so no
+// shell command, editor or viewer can start.
+func sandbox(t *testing.T) {
+	keyring.MockInit()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("EDITOR", "/nonexistent/editor")
+	t.Setenv("VISUAL", "/nonexistent/editor")
+	t.Chdir(t.TempDir())
+}
+
+type monkeyRun struct {
+	t     *testing.T
+	ta    *testApp
+	rnd   *rand.Rand
+	log   []string
+	ids   map[string]bool // Message-IDs at the start
+	acct  string          // the account name the ids belong to
+	steps int
+}
+
+func monkey(t *testing.T, seed uint64, steps int) {
+	sandbox(t)
+	m := &monkeyRun{t: t, rnd: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))}
+	m.start("")
+	m.ids, m.acct = m.storeIDs(), m.acctName()
+	if len(m.ids) == 0 {
+		t.Fatal("the demo store has no messages")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic: %v\n%s\nlast events:\n  %s", r, debug.Stack(), strings.Join(m.log, "\n  "))
+		}
+	}()
+	for i := 0; i < steps; i++ {
+		m.steps = i
+		m.event()
+		m.checkView()
+		if m.ta.a.quitting {
+			m.logf("(quit: start again)")
+			m.checkMail()
+			m.start("")
+		}
+		if i%25 == 24 {
+			m.checkMail()
+		}
+	}
+	m.checkMail()
+}
+
+// start makes a new App on the same demo store (stores are kept by
+// account name) and config folder.
+func (m *monkeyRun) start(general string) {
+	if m.ta == nil {
+		m.ta = newTestAppWith(m.t, general+"\nexpunge_on_quit = \"ask\"\nempty_trash_on_quit = \"ask\"\n",
+			"type = \"demo\"\nemail = \"you@neopine.example\"\n", 100*time.Millisecond)
+		m.ta.a.noTimers = true
+		return
+	}
+	cfg := m.ta.a.cfg
+	old := m.ta
+	a := New(Options{Config: cfg, Caps: old.a.caps, Mode: "modern", Creds: old.a.creds, Plugins: old.a.plugins, Book: old.a.book})
+	a.purgeSync, a.noTimers = true, true
+	m.ta = &testApp{t: m.t, a: a, wait: old.wait}
+	if len(a.accounts) > 0 { // the setup screen can remove the account
+		m.ta.ac = a.accounts[0]
+	}
+	m.ta.msg(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.ta.run(a.Init())
+}
+
+func (m *monkeyRun) logf(format string, args ...any) {
+	m.log = append(m.log, fmt.Sprintf("%d: ", m.steps)+fmt.Sprintf(format, args...))
+	if len(m.log) > 60 {
+		m.log = m.log[1:]
+	}
+}
+
+func (m *monkeyRun) fail(format string, args ...any) {
+	m.t.Helper()
+	m.t.Fatalf(format+"\nscreen %T, prompt %v\nlast events:\n  %s", append(args, m.ta.a.top(), m.ta.a.prompt != nil, strings.Join(m.log, "\n  "))...)
+}
+
+var (
+	monkeyCmds    = []rune("?<>.,-+=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ;:|/\\!@#$%^&*()[]{}'\"`~0123456789 ")
+	monkeyUnicode = []string{"é", "ß", "日", "本", "😀", "👩‍👩‍👧", "é", "ש", "م", "​", "‮", "ﷺ", "𝕏", " ", "Ω"}
+	monkeySpecial = []rune{tea.KeyEnter, tea.KeyEscape, tea.KeyTab, tea.KeyBackspace, tea.KeyDelete, tea.KeyUp, tea.KeyDown,
+		tea.KeyLeft, tea.KeyRight, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeySpace, tea.KeyInsert}
+)
+
+// event sends one random event.
+func (m *monkeyRun) event() {
+	r := m.rnd
+	n := r.IntN(100)
+	var msg tea.Msg
+	switch {
+	case n < 40:
+		c := monkeyCmds[r.IntN(len(monkeyCmds))]
+		msg = tea.KeyPressMsg{Code: c, Text: string(c)}
+	case n < 55:
+		switch r.IntN(4) {
+		case 0:
+			msg = tea.KeyPressMsg{Code: 'y', Text: "y"}
+		case 1:
+			msg = tea.KeyPressMsg{Code: 'n', Text: "n"}
+		case 2:
+			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		default:
+			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+		}
+	case n < 70:
+		msg = tea.KeyPressMsg{Code: monkeySpecial[r.IntN(len(monkeySpecial))]}
+	case n < 78:
+		msg = tea.KeyPressMsg{Code: rune('a' + r.IntN(26)), Mod: tea.ModCtrl}
+	case n < 83:
+		s := monkeyUnicode[r.IntN(len(monkeyUnicode))]
+		msg = tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
+	case n < 86:
+		msg = tea.PasteMsg{Content: m.junk()}
+	case n < 90:
+		w, h := 20+r.IntN(200), 6+r.IntN(80)
+		if r.IntN(5) == 0 {
+			w, h = 1+r.IntN(20), 1+r.IntN(6)
+		}
+		msg = tea.WindowSizeMsg{Width: w, Height: h}
+	case n < 95:
+		mo := tea.Mouse{X: r.IntN(max(1, m.ta.a.w+5)), Y: r.IntN(max(1, m.ta.a.h+5)), Button: tea.MouseLeft}
+		if r.IntN(2) == 0 {
+			msg = tea.MouseClickMsg(mo)
+		} else {
+			mo.Button = tea.MouseWheelDown
+			if r.IntN(2) == 0 {
+				mo.Button = tea.MouseWheelUp
+			}
+			msg = tea.MouseWheelMsg(mo)
+		}
+	case n < 97:
+		msg = tea.KeyPressMsg{Code: tea.KeyF1 + rune(r.IntN(12))}
+	default:
+		c := monkeyCmds[r.IntN(len(monkeyCmds))]
+		msg = tea.KeyPressMsg{Code: c, Text: string(c), Mod: tea.ModAlt}
+	}
+	m.logf("%T %s", msg, short(fmt.Sprint(msg)))
+	done := make(chan struct{})
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				m.t.Errorf("panic: %v\n%s", r, debug.Stack())
+			}
+			close(done)
+		}()
+		m.ta.msg(msg)
+	}()
+	select {
+	case <-done:
+	case <-time.After(60 * time.Second):
+		m.fail("hang: the event did not finish in 60 s")
+	}
+	if m.t.Failed() {
+		m.fail("failed")
+	}
+}
+
+func short(s string) string {
+	if len(s) > 60 {
+		return fmt.Sprintf("%q... (%d bytes)", s[:60], len(s))
+	}
+	return fmt.Sprintf("%q", s)
+}
+
+// junk is pasted text: words, unicode, control characters, escape
+// sequences, sometimes very long.
+func (m *monkeyRun) junk() string {
+	r := m.rnd
+	n := r.IntN(80)
+	if r.IntN(10) == 0 {
+		n = 20000 + r.IntN(200000)
+	}
+	var b strings.Builder
+	for b.Len() < n {
+		switch r.IntN(8) {
+		case 0:
+			b.WriteString(monkeyUnicode[r.IntN(len(monkeyUnicode))])
+		case 1:
+			b.WriteByte(byte(r.IntN(32)))
+		case 2:
+			b.WriteString("\x1b[31m\x1b]0;title\a\x1b[2J")
+		case 3:
+			b.WriteString("\r\n")
+		case 4:
+			b.WriteString(`"quoted, name" <a@b.c>, `)
+		default:
+			b.WriteString("word ")
+		}
+	}
+	return b.String()
+}
+
+// checkView: the screen fits the terminal.
+func (m *monkeyRun) checkView() {
+	a := m.ta.a
+	if a.quitting {
+		return
+	}
+	v := a.View()
+	lines := strings.Split(v.Content, "\n")
+	if len(lines) > a.h && a.h >= 5 {
+		m.fail("the screen has %d lines, the terminal %d", len(lines), a.h)
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(l); w > a.w && a.w >= 20 {
+			m.fail("line %d is %d columns wide, the terminal %d: %q", i, w, a.w, ansi.Strip(l))
+		}
+	}
+	if i, bad := badControl(v.Content); bad != "" {
+		m.fail("the screen has a control sequence at byte %d: %q", i, bad)
+	}
+	if c := v.Cursor; c != nil && a.w >= 20 && a.h >= 5 {
+		if c.X < 0 || c.X >= a.w || c.Y < 0 || c.Y >= a.h {
+			m.fail("cursor at %d,%d is off the %dx%d screen", c.X, c.Y, a.w, a.h)
+		}
+	}
+}
+
+// badControl finds a control character or escape sequence other than SGR
+// (colors) in the screen: text from mail or a paste must never reach the
+// terminal as a command.
+func badControl(s string) (int, string) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\n':
+		case c == 0x1b:
+			j := i + 1
+			if strings.HasPrefix(s[j:], "]8;") {
+				// An OSC 8 link (the viewer's links): its URL must hold no
+				// control byte, and it ends with ST or BEL.
+				k := j + 3
+				for k < len(s) && s[k] >= 0x20 && s[k] != 0x7f {
+					k++
+				}
+				switch {
+				case strings.HasPrefix(s[k:], "\x1b\\"):
+					i = k + 1
+					continue
+				case k < len(s) && s[k] == 0x07:
+					i = k
+					continue
+				}
+				return k, s[i:min(len(s), k+12)]
+			}
+			if j < len(s) && s[j] == '[' {
+				j++
+				for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == ';' || s[j] == ':') {
+					j++
+				}
+				if j < len(s) && s[j] == 'm' {
+					i = j
+					continue
+				}
+			}
+			return i, s[i:min(len(s), i+12)]
+		case c < 0x20 || c == 0x7f:
+			return i, s[i:min(len(s), i+12)]
+		case c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] < 0xa0: // C1 control in UTF-8
+			return i, s[i:min(len(s), i+12)]
+		}
+	}
+	return 0, ""
+}
+
+// storeIDs lists the Message-IDs in every folder of the store.
+func (m *monkeyRun) storeIDs() map[string]bool {
+	ctx := context.Background()
+	out := map[string]bool{}
+	if len(m.ta.a.accounts) == 0 || m.ta.a.accounts[0].Store == nil {
+		return out
+	}
+	st := m.ta.a.accounts[0].Store
+	folders, err := st.Folders(ctx)
+	if err != nil {
+		m.fail("folders: %v", err)
+	}
+	for _, f := range folders {
+		fs, err := st.Open(ctx, f.Name)
+		if err != nil {
+			m.fail("open %q: %v", f.Name, err)
+		}
+		envs, err := st.Envelopes(ctx, f.Name, fs.UIDs)
+		if err != nil {
+			m.fail("envelopes %q: %v", f.Name, err)
+		}
+		for _, e := range envs {
+			if e.MessageID != "" {
+				out[e.MessageID] = true
+			}
+		}
+	}
+	return out
+}
+
+// removedIDs lists the Message-IDs of the copies in DataDir()/removed.
+func removedIDs() map[string]bool { return removedIDsIn(config.DataDir(), map[string]bool{}) }
+
+// removedIDsIn adds the Message-IDs of the copies under dir/removed to out.
+func removedIDsIn(dir string, out map[string]bool) map[string]bool {
+	filepath.WalkDir(filepath.Join(dir, "removed"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".eml") || strings.HasSuffix(p, ".mbox")) {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		// .eml: one message; .mbox: many. A Message-ID line in a body
+		// counts too: harmless for this check.
+		for _, l := range bytes.Split(raw, []byte("\n")) {
+			if k, v, ok := strings.Cut(string(l), ":"); ok && strings.EqualFold(k, "Message-ID") {
+				id := strings.TrimSpace(v)
+				out[id] = true
+				out[strings.Trim(id, "<>")] = true
+			}
+		}
+		return nil
+	})
+	return out
+}
+
+func (m *monkeyRun) acctName() string {
+	if len(m.ta.a.accounts) == 0 {
+		return ""
+	}
+	return m.ta.a.accounts[0].Name()
+}
+
+// checkMail: every message of the start is in a folder or has a copy.
+func (m *monkeyRun) checkMail() {
+	if name := m.acctName(); name != m.acct {
+		// The account was renamed or replaced in the setup screen: the
+		// demo keeps a store for each name, so a new name has new mail.
+		m.logf("(account %q is now %q: new demo store)", m.acct, name)
+		m.acct, m.ids = name, m.storeIDs()
+		return
+	}
+	now := m.storeIDs()
+	saved := removedIDs()
+	for id := range m.ids {
+		if !now[id] && !saved[id] {
+			logb, _ := os.ReadFile(filepath.Join(config.DataDir(), "removed", "removed.log"))
+			var files []string
+			filepath.WalkDir(config.DataDir(), func(p string, d os.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					files = append(files, p)
+				}
+				return nil
+			})
+			cfgb, _ := os.ReadFile(filepath.Join(config.DataDir(), "config.toml"))
+			m.fail("message %s is gone, and DataDir()/removed has no copy\nremoved.log:\n%s\nfiles: %q\nconfig:\n%s", id, logb, files, cfgb)
+		}
+	}
+}
+
+var _ = mail.FlagSeen

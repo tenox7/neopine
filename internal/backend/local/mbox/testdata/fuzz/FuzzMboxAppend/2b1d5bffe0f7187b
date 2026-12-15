@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("00000000000\r\r")
+bool(false)
+int64(1765706400)

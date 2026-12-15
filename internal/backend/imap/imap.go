@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"golang.org/x/text/unicode/norm"
 	"io"
 	"mime"
 	"net"
@@ -42,7 +43,8 @@ type Store struct {
 
 	mu       sync.Mutex
 	c        *imapclient.Client
-	selected string // folder selected on c, "" when none
+	selected string            // folder selected on c, "" when none
+	uv       map[string]uint32 // UIDVALIDITY of each folder at its last Open
 
 	ns atomic.Pointer[namespace]
 }
@@ -170,8 +172,18 @@ func (s *Store) connLocked(ctx context.Context) (*imapclient.Client, error) {
 // ""). On a broken connection it reconnects and tries once more. Cancelling
 // ctx closes the connection, which aborts the command in flight.
 func (s *Store) do(ctx context.Context, folder string, fn func(c *imapclient.Client) error) error {
+	return s.doSel(ctx, folder, false, fn)
+}
+
+// doSel is do; with fresh it selects folder again even when it is
+// selected, so a new UIDVALIDITY shows (some servers, Courier, do not tell
+// a session that another one deleted its folder and made it again).
+func (s *Store) doSel(ctx context.Context, folder string, fresh bool, fn func(c *imapclient.Client) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fresh {
+		s.selected = ""
+	}
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -197,13 +209,21 @@ func (s *Store) do(ctx context.Context, folder string, fn func(c *imapclient.Cli
 	}
 }
 
+// selectLocked selects folder. When the folder has a new UIDVALIDITY since
+// its last Open (another program deleted it and made it again), the UIDs
+// of the caller name other messages: it fails with mail.ErrFolderChanged
+// until Open is called again.
 func (s *Store) selectLocked(c *imapclient.Client, folder string) error {
 	if folder == "" || folder == s.selected {
 		return nil
 	}
 	s.selected = ""
-	if _, err := c.Select(s.full(folder), nil).Wait(); err != nil {
+	data, err := c.Select(s.full(folder), nil).Wait()
+	if err != nil {
 		return err
+	}
+	if want, ok := s.uv[folder]; ok && data.UIDValidity != want {
+		return fmt.Errorf("%s: %w", folder, mail.ErrFolderChanged)
 	}
 	s.selected = folder
 	return nil
@@ -398,6 +418,10 @@ func (s *Store) Open(ctx context.Context, folder string) (*mail.FolderState, err
 		}
 		s.selected = folder
 		st.UIDValidity = data.UIDValidity
+		if s.uv == nil {
+			s.uv = map[string]uint32{}
+		}
+		s.uv[folder] = data.UIDValidity
 		if mb := c.Mailbox(); mb != nil {
 			st.ReadOnly = mb.ReadOnly
 		}
@@ -497,7 +521,10 @@ func (s *Store) SetFlags(ctx context.Context, folder string, uids []mail.UID, fl
 	if add {
 		op = imap.StoreFlagsAdd
 	}
-	return s.do(ctx, folder, func(c *imapclient.Client) error {
+	// A \Deleted mark selects again first, as Expunge: it must go on the
+	// message the user saw, not on a new one with the same UID.
+	fresh := add && slices.Contains(fl, mail.FlagDeleted)
+	return s.doSel(ctx, folder, fresh, func(c *imapclient.Client) error {
 		return c.Store(uidSet(uids), &imap.StoreFlags{Op: op, Silent: true, Flags: imapFlags(fl)}, nil).Close()
 	})
 }
@@ -513,7 +540,8 @@ func (s *Store) Copy(ctx context.Context, folder string, uids []mail.UID, dest s
 // Move moves messages to dest (COPY, STORE \Deleted, EXPUNGE when the
 // server lacks MOVE).
 func (s *Store) Move(ctx context.Context, folder string, uids []mail.UID, dest string) error {
-	return s.do(ctx, folder, func(c *imapclient.Client) error {
+	// Select again first (see Expunge).
+	return s.doSel(ctx, folder, true, func(c *imapclient.Client) error {
 		set := uidSet(uids)
 		caps := c.Caps()
 		if caps.Has(imap.CapMove) || caps.Has(imap.CapIMAP4rev2) {
@@ -545,7 +573,9 @@ func canUIDExpunge(caps imap.CapSet) bool {
 // Without UIDPLUS it can only expunge everything, so it does that only
 // when uids is nil.
 func (s *Store) Expunge(ctx context.Context, folder string, uids []mail.UID) error {
-	return s.do(ctx, folder, func(c *imapclient.Client) error {
+	// Select again first: the UIDs must still name the messages the user
+	// saw (selectLocked checks UIDVALIDITY).
+	return s.doSel(ctx, folder, true, func(c *imapclient.Client) error {
 		if uids == nil {
 			return c.Expunge().Close()
 		}
@@ -559,7 +589,6 @@ func (s *Store) Expunge(ctx context.Context, folder string, uids []mail.UID) err
 	})
 }
 
-// Append stores a message in folder.
 // ExpungeAllOnly tells whether Expunge can only remove every \Deleted
 // message (no UIDPLUS).
 func (s *Store) ExpungeAllOnly(ctx context.Context) (bool, error) {
@@ -571,6 +600,7 @@ func (s *Store) ExpungeAllOnly(ctx context.Context) (bool, error) {
 	return all, err
 }
 
+// Append stores a message in folder.
 func (s *Store) Append(ctx context.Context, folder string, raw []byte, fl []mail.Flag, date time.Time) error {
 	return s.do(ctx, "", func(c *imapclient.Client) error {
 		cmd := c.Append(s.full(folder), int64(len(raw)), &imap.AppendOptions{Flags: imapFlags(fl), Time: date})
@@ -625,32 +655,85 @@ func (s *Store) Search(ctx context.Context, folder string, q mail.Query) ([]mail
 
 // CreateFolder makes a folder.
 func (s *Store) CreateFolder(ctx context.Context, name string) error {
+	tries := 0
 	return s.do(ctx, "", func(c *imapclient.Client) error {
-		return c.Create(s.full(name), nil).Wait()
+		tries++
+		err := c.Create(s.full(name), nil).Wait()
+		if err != nil && tries > 1 && s.exists(c, name) {
+			return nil // the first try worked; its reply was lost
+		}
+		return err
 	})
+}
+
+// exists tells whether the server lists folder name (after a retry: did
+// the first try work?).
+func (s *Store) exists(c *imapclient.Client, name string) bool {
+	full := s.full(name)
+	list, err := c.List("", full, nil).Collect()
+	if err != nil {
+		return false
+	}
+	// % and * in a name are wildcards to LIST: compare the names.
+	for _, d := range list {
+		if d.Mailbox == full || norm.NFC.String(d.Mailbox) == norm.NFC.String(full) {
+			return true
+		}
+	}
+	return false
 }
 
 // DeleteFolder removes a folder.
 func (s *Store) DeleteFolder(ctx context.Context, name string) error {
+	tries := 0
 	return s.do(ctx, "", func(c *imapclient.Client) error {
-		if s.selected == name {
-			// Leave it first: some servers refuse to delete the selected folder.
-			if _, err := c.Select("INBOX", nil).Wait(); err != nil {
-				return err
-			}
-			s.selected = "INBOX"
+		if err := s.leave(c, name); err != nil {
+			return err
 		}
-		return c.Delete(s.full(name)).Wait()
+		delete(s.uv, name)
+		tries++
+		err := c.Delete(s.full(name)).Wait()
+		if err != nil && tries > 1 && !s.exists(c, name) {
+			return nil // the first try worked; its reply was lost
+		}
+		return err
 	})
+}
+
+// leave makes sure folder is not selected: UW imapd refuses to delete or
+// rename the selected folder. An unknown selection ("") may be folder too.
+// It never sends CLOSE (that expunges): UNSELECT, else EXAMINE INBOX.
+func (s *Store) leave(c *imapclient.Client, folder string) error {
+	if s.selected != folder && s.selected != "" {
+		return nil
+	}
+	s.selected = ""
+	if c.Caps().Has(imap.CapUnselect) {
+		_ = c.Unselect().Wait() // BAD when nothing is selected: fine
+		return nil
+	}
+	if strings.EqualFold(folder, "INBOX") {
+		return nil
+	}
+	_, err := c.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
+	return err
 }
 
 // RenameFolder renames a folder.
 func (s *Store) RenameFolder(ctx context.Context, from, to string) error {
+	tries := 0
 	return s.do(ctx, "", func(c *imapclient.Client) error {
-		if s.selected == from {
-			s.selected = ""
+		if err := s.leave(c, from); err != nil {
+			return err
 		}
-		return c.Rename(s.full(from), s.full(to), nil).Wait()
+		delete(s.uv, from)
+		delete(s.uv, to)
+		tries++
+		err := c.Rename(s.full(from), s.full(to), nil).Wait()
+		if err != nil && tries > 1 && !s.exists(c, from) && s.exists(c, to) {
+			return nil // the first try worked; its reply was lost
+		}
+		return err
 	})
 }
 

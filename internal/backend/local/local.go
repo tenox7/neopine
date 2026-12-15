@@ -165,7 +165,7 @@ func (s *Store) path(name string) (string, error) {
 	case isInbox(name):
 		return s.inbox, nil
 	case strings.HasPrefix(name, "/"), name == "~", strings.HasPrefix(name, "~/"):
-		return filepath.Clean(config.Expand(name)), nil
+		return filepath.Clean(config.ExpandHome(name)), nil
 	case name == "" || strings.Contains(name, "\\"):
 		return "", fmt.Errorf("bad folder name %q", name)
 	}
@@ -175,6 +175,18 @@ func (s *Store) path(name string) (string, error) {
 		}
 	}
 	return filepath.Join(s.root, filepath.FromSlash(name)), nil
+}
+
+// inRoot tells whether path p is inside the folder collection. A folder
+// named by its path (/ or ~) may be anywhere: it may be opened and
+// written, but not renamed or deleted.
+func (s *Store) inRoot(p string) bool {
+	root, err := filepath.Abs(s.root)
+	if err != nil {
+		return false
+	}
+	p, err = filepath.Abs(p)
+	return err == nil && strings.HasPrefix(p, root+string(filepath.Separator))
 }
 
 // open returns the open mailbox of a folder, opening it when needed.
@@ -209,9 +221,10 @@ func (s *Store) open(name string) (*box, error) {
 	case f == nil:
 		return nil, fmt.Errorf("%s: a directory of folders, not a folder", name)
 	}
-	if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Size() == 0 {
+	if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Size() == 0 && name != "INBOX" {
 		// An empty file is in the default format, as in Pine: a new
-		// Tenex or MTX folder is an empty file too.
+		// Tenex or MTX folder is an empty file too. Not INBOX: the mail
+		// server writes the spool, in mbox.
 		if d := Lookup(s.format); d != nil && !d.Dir() {
 			f = d
 		}

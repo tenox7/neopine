@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tenox7/neopine/internal/backend/local"
+	"github.com/tenox7/neopine/internal/backend/mailfile"
 	"github.com/tenox7/neopine/internal/mail"
 )
 
@@ -188,37 +189,21 @@ func (b *Box) update() error {
 
 func (b *Box) scan() error {
 	now := time.Now()
-	newDir := filepath.Join(b.dir, "new")
-	if ents, err := os.ReadDir(newDir); err == nil {
-		for _, e := range ents {
-			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-				continue
-			}
-			_ = os.Rename(filepath.Join(newDir, e.Name()), filepath.Join(b.cur(), key(e.Name())+":2,"))
-		}
-	}
-	ents, err := os.ReadDir(b.cur())
+	files, err := mailfile.MaildirScan(b.dir)
 	if err != nil {
 		return err
 	}
 	seen := map[string]bool{}
 	var fresh []*entry
-	for _, e := range ents {
-		n := e.Name()
-		if e.IsDir() || strings.HasPrefix(n, ".") {
-			continue
-		}
-		fi, err := e.Info()
-		if err != nil {
-			continue // renamed meanwhile
-		}
+	for _, f := range files {
+		n := f.Name
 		k := key(n)
 		seen[k] = true
 		if old := b.byKey[k]; old != nil {
 			old.name = n // flags may have changed
 			continue
 		}
-		fresh = append(fresh, &entry{key: k, name: n, size: fi.Size(), mtime: fi.ModTime()})
+		fresh = append(fresh, &entry{key: k, name: n, size: f.Info.Size(), mtime: f.Info.ModTime()})
 	}
 	for k, e := range b.byKey {
 		if !seen[k] {
@@ -238,7 +223,7 @@ func (b *Box) scan() error {
 		b.byKey[e.key] = e
 		b.byUID[e.uid] = e
 	}
-	b.times = [2]time.Time{dirTime(b.cur()), dirTime(newDir)}
+	b.times = [2]time.Time{dirTime(b.cur()), dirTime(filepath.Join(b.dir, "new"))}
 	b.scanned = now
 	return nil
 }
@@ -322,7 +307,7 @@ func (b *Box) SetFlags(uids []mail.UID, flags []mail.Flag, add bool) error {
 		if n == e.name {
 			continue
 		}
-		if err := os.Rename(filepath.Join(b.cur(), e.name), filepath.Join(b.cur(), n)); err != nil {
+		if err := mailfile.Rename(filepath.Join(b.cur(), e.name), filepath.Join(b.cur(), n)); err != nil {
 			return err
 		}
 		e.name = n
@@ -337,7 +322,7 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	host, _ := os.Hostname()
 	host = strings.NewReplacer("/", `\057`, ":", `\072`).Replace(host)
 	now := time.Now()
-	k := fmt.Sprintf("%d.M%dP%dQ%d.%s", now.Unix(), now.Nanosecond()/1000, os.Getpid(), deliveries.Add(1), host)
+	k := fmt.Sprintf("%d.M%06dP%dQ%d.%s", now.Unix(), now.Nanosecond()/1000, os.Getpid(), deliveries.Add(1), host)
 	if err := os.MkdirAll(filepath.Join(b.dir, "tmp"), 0o700); err != nil {
 		return err
 	}
@@ -358,17 +343,12 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	}
 	name := k + info("", flags)
 	p := filepath.Join(b.cur(), name)
-	if err := os.Rename(tmp, p); err != nil {
+	if err := mailfile.Rename(tmp, p); err != nil {
 		os.Remove(tmp)
 		return err
 	}
-	if !date.IsZero() {
-		_ = os.Chtimes(p, now, date)
-	}
-	if d, err := os.Open(b.cur()); err == nil {
-		_ = d.Sync()
-		d.Close()
-	}
+	_ = os.Chtimes(p, now, local.CleanDate(date))
+	mailfile.SyncDir(b.cur())
 	if fi, err := os.Stat(p); err == nil {
 		b.maxUID++
 		e := &entry{uid: b.maxUID, key: k, name: name, size: fi.Size(), mtime: fi.ModTime()}

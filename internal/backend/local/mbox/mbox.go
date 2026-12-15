@@ -371,7 +371,7 @@ func parse(f io.ReaderAt, from, size int64, mmdf bool) ([]*msg, error) {
 	for {
 		line, err := br.ReadSlice('\n')
 		if len(line) > 0 {
-			p.line(line, pos, atStart)
+			p.line(line, pos, atStart, err == io.EOF)
 			atStart = line[len(line)-1] == '\n'
 			pos += int64(len(line))
 		}
@@ -397,8 +397,14 @@ func (p *parser) start(pos, hdr int64, fromLn []byte) {
 	p.blanks = nil
 }
 
-func (p *parser) line(line []byte, pos int64, atStart bool) {
+// line reads one line; eof: it is the last, without its line end.
+func (p *parser) line(line []byte, pos int64, atStart, eof bool) {
 	switch {
+	case p.mmdf && atStart && eof && p.cur != nil && (string(line) == "\x01\x01\x01\x01" || string(line) == "\x01\x01\x01\x01\r"):
+		// The closing ^A^A^A^A without its line end (a cut file): the
+		// message ends here, as if it had one.
+		p.finish(pos, pos+int64(len(line)))
+		return
 	case p.mmdf && atStart && isSep(line):
 		if p.cur == nil {
 			p.start(pos, pos+int64(len(line)), nil)
@@ -731,6 +737,11 @@ func (b *Box) writeMsg(w io.Writer, m *msg) error {
 	if err != nil {
 		return err
 	}
+	if len(pre) > 0 && pre[len(pre)-1] != '\n' {
+		// A From line at the end of the file, without its line end: the
+		// Status line must not join it.
+		pre = append(pre, '\n')
+	}
 	h, err := b.readAt(m.hdr, m.body)
 	if err != nil {
 		return err
@@ -738,14 +749,19 @@ func (b *Box) writeMsg(w io.Writer, m *msg) error {
 	blank := []byte("\n")
 	if m.body < m.next || m.body > m.hdr {
 		// The header ends with its blank line: write the status before it.
-		if bytes.HasSuffix(h, []byte("\r\n\r\n")) || bytes.Equal(h, []byte("\r\n")) {
+		if bytes.HasSuffix(h, []byte("\n\r\n")) || bytes.Equal(h, []byte("\r\n")) {
 			h, blank = h[:len(h)-2], []byte("\r\n")
 		} else if bytes.HasSuffix(h, []byte("\n\n")) || bytes.Equal(h, []byte("\n")) {
 			h = h[:len(h)-1]
 		}
 	}
 	h = cleanHeader(h, statusHeader)
-	if len(h) > 0 && h[len(h)-1] != '\n' {
+	switch {
+	case bytes.Equal(h, []byte("\r")) || bytes.HasSuffix(h, []byte("\n\r")):
+		// A last line of only CR, without its LF: with one it would be a
+		// blank line before the Status lines. It is the blank line after.
+		h, blank = h[:len(h)-1], []byte("\r\n")
+	case len(h) > 0 && h[len(h)-1] != '\n':
 		h = append(h, '\n')
 	}
 	for _, part := range [][]byte{pre, h, []byte(statusLines(m.flags)), blank} {
@@ -776,7 +792,7 @@ func statusLines(fs mail.Flags) string {
 	s.WriteString("\n")
 	var kw []string
 	for f, on := range fs {
-		if on && !local.IsSystem(f) && f != `\Recent` && !strings.ContainsAny(string(f), " \t\r\n") {
+		if on && !local.IsSystem(f) && local.KeywordOK(f) {
 			kw = append(kw, string(f))
 		}
 	}
@@ -815,6 +831,16 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	}
 	size := fi.Size()
 	var pre string
+	enc := encode(raw, flags, date, b.mmdf)
+	if size > 0 && b.mmdf {
+		var reuse bool
+		if pre, reuse, err = b.mmdfPre(size); err != nil {
+			return err
+		}
+		if reuse {
+			enc = enc[len(mmdfSep):]
+		}
+	}
 	if size > 0 && !b.mmdf {
 		// The From line must follow a blank line.
 		tail := make([]byte, min(size, 2))
@@ -828,7 +854,7 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 			pre = "\n"
 		}
 	}
-	data := append([]byte(pre), encode(raw, flags, date, b.mmdf)...)
+	data := append([]byte(pre), enc...)
 	if _, err := b.f.WriteAt(data, size); err != nil {
 		_ = b.f.Truncate(size) // leave the mailbox as it was
 		return err
@@ -839,39 +865,59 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	return b.refresh()
 }
 
+// mmdfPre is what Append writes before a message in an MMDF file of size
+// bytes: a line end when the file has none at its end, and ^A^A^A^A when
+// the last message is not closed (a cut file). Else the new message
+// would join the last one, or be read as bytes between messages. reuse:
+// the file ends in a cut ^A^A^A^A that the line end makes the opening
+// line of the new message (else an empty message would show).
+func (b *Box) mmdfPre(size int64) (pre string, reuse bool, err error) {
+	from := int64(0)
+	if n := len(b.msgs); n > 0 && b.msgs[n-1].start < size {
+		from = b.msgs[n-1].start
+	}
+	tail, err := b.readAt(from, size)
+	if err != nil {
+		return "", false, err
+	}
+	if tail[len(tail)-1] != '\n' {
+		pre = "\n"
+	}
+	all := int64(len(tail) + len(pre))
+	found, err := parse(bytes.NewReader(append(tail, pre...)), 0, all, true)
+	if err != nil {
+		return "", false, err
+	}
+	if n := len(found); n > 0 && found[n-1].end == found[n-1].next {
+		if pre == "\n" && found[n-1].hdr == all {
+			return pre, true, nil
+		}
+		pre += mmdfSep
+	}
+	return pre, false, nil
+}
+
 // encode makes the mailbox text of a message: From line, header with
-// Status, body with "From " lines quoted, blank line.
+// Status, body, blank line. Header and body lines that start with "From "
+// get a ">" (MMDF: lines that start with ^A^A^A^A lose the ^A), so no
+// line of the message can start a new one.
 func encode(raw []byte, flags mail.Flags, date time.Time, mmdf bool) []byte {
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	he := mailfile.HeaderEnd(raw)
-	h, body := raw[:he], raw[he:]
-	h = bytes.TrimRight(cleanHeader(h, internal), "\n")
+	h, body := cutBlank(raw[:he]), raw[he:]
+	h = cleanHeader(h, internal)
 	var out bytes.Buffer
 	if mmdf {
 		out.WriteString(mmdfSep)
 	}
 	out.WriteString(fromLine(sender(h), date))
-	if len(h) > 0 {
-		out.Write(h)
+	writeQuoted(&out, h, mmdf, true)
+	if b := out.Bytes(); b[len(b)-1] != '\n' {
 		out.WriteByte('\n')
 	}
 	out.WriteString(statusLines(flags))
 	out.WriteByte('\n')
-	for len(body) > 0 {
-		i := bytes.IndexByte(body, '\n')
-		line := body
-		if i >= 0 {
-			line = body[:i+1]
-		}
-		body = body[len(line):]
-		switch {
-		case !mmdf && bytes.HasPrefix(line, []byte("From ")):
-			out.WriteByte('>')
-		case mmdf && bytes.HasPrefix(line, []byte("\x01\x01\x01\x01")):
-			line = bytes.TrimLeft(line, "\x01")
-		}
-		out.Write(line)
-	}
+	writeQuoted(&out, body, mmdf, false)
 	if b := out.Bytes(); b[len(b)-1] != '\n' {
 		out.WriteByte('\n')
 	}
@@ -881,6 +927,43 @@ func encode(raw []byte, flags mail.Flags, date time.Time, mmdf bool) []byte {
 		out.WriteByte('\n')
 	}
 	return out.Bytes()
+}
+
+// cutBlank takes the blank line (LF or CR LF) off the end of a header.
+func cutBlank(h []byte) []byte {
+	switch {
+	case bytes.Equal(h, []byte("\n")) || bytes.Equal(h, []byte("\r\n")):
+		return nil
+	case bytes.HasSuffix(h, []byte("\n\r\n")):
+		return h[:len(h)-2]
+	case bytes.HasSuffix(h, []byte("\n\n")):
+		return h[:len(h)-1]
+	}
+	return h
+}
+
+// writeQuoted writes text line by line, quoted as encode says. In a
+// header, a line that is blank once quoted and ended goes: it would end
+// the header.
+func writeQuoted(out *bytes.Buffer, text []byte, mmdf, header bool) {
+	for len(text) > 0 {
+		i := bytes.IndexByte(text, '\n')
+		line := text
+		if i >= 0 {
+			line = text[:i+1]
+		}
+		text = text[len(line):]
+		switch {
+		case !mmdf && bytes.HasPrefix(line, []byte("From ")):
+			out.WriteByte('>')
+		case mmdf && bytes.HasPrefix(line, []byte("\x01\x01\x01\x01")):
+			line = bytes.TrimLeft(line, "\x01")
+		}
+		if header && (len(line) == 0 || isBlank(line) || string(line) == "\r") {
+			continue
+		}
+		out.Write(line)
+	}
 }
 
 // sender is the envelope sender for the From line.

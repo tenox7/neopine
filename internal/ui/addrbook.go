@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/tenox7/neopine/internal/mail"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -154,7 +155,7 @@ func (s *AddrBookScreen) edit(a *App, e *addrbook.Entry) tea.Cmd {
 			ne.FullName = strings.TrimSpace(v)
 			a.Input("Address (more than one makes a list): ", strings.Join(ne.Addrs, ", "), func(a *App, v string) tea.Cmd {
 				ne.Addrs = nil
-				for _, p := range strings.Split(v, ",") {
+				for _, p := range mail.SplitList(v) { // "Doe, J" <j@x> is one
 					if p = strings.TrimSpace(p); p != "" {
 						ne.Addrs = append(ne.Addrs, p)
 					}
@@ -219,12 +220,17 @@ func (s *AddrBookScreen) View(a *App, w, h int) []string {
 	if len(es) == 0 {
 		return append(out, "", centered("[Address book is empty. A adds an entry; T in the index takes a sender's address.]", w))
 	}
+	// The list may have changed (a filter, a removed entry): keep the
+	// selection on it.
+	s.sel = min(max(0, s.sel), len(es)-1)
+	s.h = max(1, s.h)
 	if s.sel < s.top {
 		s.top = s.sel
 	}
 	if s.sel >= s.top+s.h {
 		s.top = s.sel - s.h + 1
 	}
+	s.top = max(0, s.top)
 	for i := s.top; i < min(len(es), s.top+s.h); i++ {
 		e := es[i]
 		addr := strings.Join(e.Addrs, ", ")

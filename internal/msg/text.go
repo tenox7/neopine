@@ -2,8 +2,10 @@ package msg
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rivo/uniseg"
+	"golang.org/x/text/encoding/charmap"
 )
 
 // Width is the display width of s in terminal cells.
@@ -30,34 +32,50 @@ func WrapLine(line string, width int) []string {
 }
 
 func wrapLine(line string, width int) []string {
-	if width < 8 || Width(line) <= width {
+	if width < 8 || fits("", line, width) {
 		return []string{line}
 	}
 	prefix := quotePrefix(line)
 	if Width(prefix) > width/3 {
 		prefix = "" // a deep quote: no room to repeat it
 	}
+	// pre goes before rest on screen. They stay apart: joining them for
+	// each line made a long line cost its length squared.
 	var out []string
-	rest := line
-	for Width(rest) > width {
-		// breakAt cuts after the prefix: it breaks at a space past width/3.
-		cut := breakAt(rest, width)
-		out = append(out, strings.TrimRight(rest[:cut], " "))
+	pre, rest := "", line
+	for !fits(pre, rest, width) {
+		cut := breakAt(pre, rest, width)
+		out = append(out, pre+strings.TrimRight(rest[:cut], " "))
 		rest = strings.TrimLeft(rest[cut:], " ")
 		if rest == "" {
 			break
 		}
-		rest = prefix + rest
+		pre = prefix
 	}
-	if rest != "" && rest != prefix {
-		out = append(out, rest)
+	if rest != "" {
+		out = append(out, pre+rest)
 	}
 	return out
 }
 
-// breakAt returns a byte offset to break s so that s[:off] fits width.
-func breakAt(s string, width int) int {
-	w, lastSpace, off := 0, -1, 0
+// fits reports whether pre+s is at most width cells. It stops at width:
+// a long s costs no more than a short one.
+func fits(pre, s string, width int) bool {
+	w := Width(pre)
+	g := uniseg.NewGraphemes(s)
+	for g.Next() {
+		if w += g.Width(); w > width {
+			return false
+		}
+	}
+	return w <= width
+}
+
+// breakAt returns a byte offset to break s so that pre+s[:off] fits
+// width. It breaks at a space past width/3 when it can, else in a word;
+// it takes at least one grapheme.
+func breakAt(pre, s string, width int) int {
+	w, lastSpace, off := Width(pre), -1, 0
 	g := uniseg.NewGraphemes(s)
 	for g.Next() {
 		cw := g.Width()
@@ -73,7 +91,7 @@ func breakAt(s string, width int) int {
 		w += cw
 		_, off = g.Positions()
 	}
-	if lastSpace > width/3 {
+	if lastSpace >= 0 && len(pre)+lastSpace > width/3 {
 		return lastSpace + 1
 	}
 	if off == 0 {
@@ -150,7 +168,7 @@ func Truncate(s string, width int, ellipsis string) string {
 	if width <= 0 {
 		return ""
 	}
-	if Width(s) <= width {
+	if fits("", s, width) {
 		return s
 	}
 	ew := Width(ellipsis)
@@ -191,19 +209,29 @@ func PadLeft(s string, width int) string {
 }
 
 // SanitizeLine removes control characters that would break the screen.
+// A tab becomes a space. Bytes that are not UTF-8 are read as
+// Windows-1252: a raw 0x9B is CSI on an 8-bit terminal.
 func SanitizeLine(s string) string {
-	if !strings.ContainsFunc(s, isCtl) {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r == '\t' || isCtl(r) }) {
 		return s
 	}
-	return strings.Map(func(r rune) rune {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && n == 1 {
+			r = charmap.Windows1252.DecodeByte(s[i])
+		}
+		i += n
 		switch {
 		case r == '\t':
-			return ' '
+			b.WriteByte(' ')
 		case isCtl(r):
-			return -1
+		default:
+			b.WriteRune(r)
 		}
-		return r
-	}, s)
+	}
+	return b.String()
 }
 
 func isCtl(r rune) bool {

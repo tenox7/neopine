@@ -5,7 +5,6 @@ package term
 
 import (
 	"os"
-	"strconv"
 	"strings"
 )
 
@@ -27,32 +26,62 @@ type Caps struct {
 
 // Detect reads the environment. Probe adds what only the terminal itself
 // can tell.
-func Detect() Caps {
-	c := Caps{Term: os.Getenv("TERM"), Program: os.Getenv("TERM_PROGRAM")}
-	cs, err := LookupCharset(LocaleCodeset())
+func Detect() Caps { return detect(os.Getenv) }
+
+func detect(getenv func(string) string) Caps {
+	c := Caps{Term: getenv("TERM"), Program: getenv("TERM_PROGRAM")}
+	cs, err := LookupCharset(localeCodeset(getenv))
 	c.UTF8 = cs == nil && err == nil
 	t := strings.ToLower(c.Term)
-	switch {
-	case strings.HasPrefix(t, "vt") || strings.HasPrefix(t, "dec") ||
-		t == "ansi" || t == "dumb" || strings.HasPrefix(t, "wy") || strings.HasPrefix(t, "adm"):
+	if vt, level := vtModel(t); vt {
+		c.VT, c.VTLevel = true, level
+	} else if strings.HasPrefix(t, "dec") || t == "ansi" || t == "dumb" ||
+		strings.HasPrefix(t, "wy") || strings.HasPrefix(t, "adm") {
 		c.VT = true
-		if len(t) >= 3 && t[0] == 'v' && t[1] == 't' {
-			if n, err := strconv.Atoi(strings.TrimLeftFunc(t[2:], func(r rune) bool { return r < '0' || r > '9' })[:1]); err == nil {
-				c.VTLevel = n
-			}
-		}
 	}
 	prog := strings.ToLower(c.Program)
 	switch {
-	case strings.Contains(t, "kitty") || os.Getenv("KITTY_WINDOW_ID") != "" || prog == "ghostty" || strings.Contains(t, "ghostty"):
+	case strings.Contains(t, "kitty") || getenv("KITTY_WINDOW_ID") != "" || prog == "ghostty" || strings.Contains(t, "ghostty"):
 		c.Kitty = true
-	case prog == "iterm.app" || prog == "wezterm" || os.Getenv("LC_TERMINAL") == "iTerm2":
+	case prog == "iterm.app" || prog == "wezterm" || getenv("LC_TERMINAL") == "iTerm2":
 		c.ITerm = true
 	}
 	if prog == "wezterm" || strings.HasPrefix(t, "foot") || strings.Contains(t, "mlterm") || strings.Contains(t, "contour") {
 		c.Sixel = true
 	}
 	return c
+}
+
+// vtModel reads a DEC model from TERM: "vt" and digits, as vt100,
+// vt220-8bit or vt525. level is the first digit of a 3-digit model (vt102
+// is 1, vt320 is 3), 0 for others (vt52). "vte" (GNOME) and "vtnt"
+// (Windows) are not DEC terminals.
+func vtModel(t string) (vt bool, level int) {
+	rest, ok := strings.CutPrefix(t, "vt")
+	if !ok {
+		return false, 0
+	}
+	n := 0
+	for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+		n++
+	}
+	if n == 0 {
+		return false, 0
+	}
+	if n == 3 && rest[0] <= '5' {
+		level = int(rest[0] - '0')
+	}
+	return true, level
+}
+
+// parseReply reads the terminal's answer to Probe's queries.
+func (c *Caps) parseReply(reply string) {
+	if strings.Contains(reply, "\x1b_Gi=31;OK") {
+		c.Kitty = true
+	}
+	if i := strings.LastIndex(reply, "\x1b[?"); i >= 0 {
+		c.parseDA1(reply[i:])
+	}
 }
 
 // parseDA1 reads a primary device attributes reply: CSI ? Pp ; Ps... c.

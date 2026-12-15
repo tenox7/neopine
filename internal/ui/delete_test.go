@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/tenox7/neopine/internal/addrbook"
 	"github.com/tenox7/neopine/internal/auth"
 	_ "github.com/tenox7/neopine/internal/backend/demo"
 	"github.com/tenox7/neopine/internal/config"
@@ -56,7 +58,20 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(Options{Config: cfg, Caps: term.Caps{}, Mode: "modern", Creds: auth.NewManager(dir), Plugins: pl})
+	book, err := addrbook.Load(filepath.Join(dir, "addressbook"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dbg *log.Logger
+	if f := os.Getenv("NEOPINE_TEST_DEBUG"); f != "" { // protocol trace, appended
+		w, err := os.OpenFile(f, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { w.Close() })
+		dbg = log.New(w, "", log.Lmicroseconds)
+	}
+	a := New(Options{Config: cfg, Caps: term.Caps{}, Mode: "modern", Creds: auth.NewManager(dir), Plugins: pl, Book: book, Debug: dbg})
 	a.purgeSync = true // the test helper drops slow commands
 	a.noTimers = wait > time.Second
 	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}

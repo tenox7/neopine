@@ -1,6 +1,7 @@
 package mh
 
 import (
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ type sequences struct {
 type sequence struct {
 	name    string
 	raw     string // the value as read
-	nums    map[int]bool
+	nums    ranges
 	changed bool
 }
 
@@ -48,47 +49,107 @@ func parseSeqs(data []byte) *sequences {
 	return s
 }
 
-func parseRanges(s string) map[int]bool {
-	out := map[int]bool{}
+// rng is the message numbers lo to hi.
+type rng struct{ lo, hi int }
+
+// ranges is a set of message numbers: sorted ranges that neither touch
+// nor overlap. A range of any length takes the same memory, so a file
+// that says "1-99999999" costs nothing.
+type ranges []rng
+
+func parseRanges(s string) ranges {
+	var out ranges
 	for _, f := range strings.Fields(s) {
 		lo, hi, isRange := strings.Cut(f, "-")
 		a, err := strconv.Atoi(lo)
-		if err != nil {
+		if err != nil || a < 0 {
 			continue
 		}
 		b := a
 		if isRange {
-			if b, err = strconv.Atoi(hi); err != nil || b < a || b-a > 1<<24 {
+			if b, err = strconv.Atoi(hi); err != nil || b < a {
 				continue
 			}
 		}
-		for i := a; i <= b; i++ {
-			out[i] = true
-		}
+		out = append(out, rng{a, b})
 	}
-	return out
+	sort.Slice(out, func(i, j int) bool { return out[i].lo < out[j].lo })
+	merged := out[:0]
+	for _, r := range out {
+		if n := len(merged); n > 0 && r.lo <= merged[n-1].hi || n > 0 && merged[n-1].hi < math.MaxInt && r.lo == merged[n-1].hi+1 {
+			merged[n-1].hi = max(merged[n-1].hi, r.hi)
+			continue
+		}
+		merged = append(merged, r)
+	}
+	return merged
 }
 
-func formatRanges(nums map[int]bool) string {
-	list := make([]int, 0, len(nums))
-	for n, on := range nums {
-		if on {
-			list = append(list, n)
-		}
+// find returns the place of the first range that ends at n or later.
+func (rs ranges) find(n int) int {
+	return sort.Search(len(rs), func(i int) bool { return rs[i].hi >= n })
+}
+
+func (rs ranges) has(n int) bool {
+	i := rs.find(n)
+	return i < len(rs) && rs[i].lo <= n
+}
+
+// add puts n in the set.
+func (rs ranges) add(n int) ranges {
+	if rs.has(n) {
+		return rs
 	}
-	sort.Ints(list)
-	var parts []string
-	for i := 0; i < len(list); {
-		j := i
-		for j+1 < len(list) && list[j+1] == list[j]+1 {
-			j++
-		}
-		if j > i {
-			parts = append(parts, strconv.Itoa(list[i])+"-"+strconv.Itoa(list[j]))
+	i := rs.find(n)
+	joinPrev := i > 0 && rs[i-1].hi == n-1
+	joinNext := i < len(rs) && n < math.MaxInt && rs[i].lo == n+1
+	switch {
+	case joinPrev && joinNext:
+		rs[i-1].hi = rs[i].hi
+		return append(rs[:i], rs[i+1:]...)
+	case joinPrev:
+		rs[i-1].hi = n
+	case joinNext:
+		rs[i].lo = n
+	default:
+		rs = append(rs, rng{})
+		copy(rs[i+1:], rs[i:])
+		rs[i] = rng{n, n}
+	}
+	return rs
+}
+
+// del takes n out of the set.
+func (rs ranges) del(n int) ranges {
+	if !rs.has(n) {
+		return rs
+	}
+	i := rs.find(n)
+	r := rs[i]
+	switch {
+	case r.lo == n && r.hi == n:
+		return append(rs[:i], rs[i+1:]...)
+	case r.lo == n:
+		rs[i].lo = n + 1
+	case r.hi == n:
+		rs[i].hi = n - 1
+	default:
+		rs[i].hi = n - 1
+		rs = append(rs, rng{})
+		copy(rs[i+2:], rs[i+1:])
+		rs[i+1] = rng{n + 1, r.hi}
+	}
+	return rs
+}
+
+func formatRanges(rs ranges) string {
+	parts := make([]string, 0, len(rs))
+	for _, r := range rs {
+		if r.hi > r.lo {
+			parts = append(parts, strconv.Itoa(r.lo)+"-"+strconv.Itoa(r.hi))
 		} else {
-			parts = append(parts, strconv.Itoa(list[i]))
+			parts = append(parts, strconv.Itoa(r.lo))
 		}
-		i = j + 1
 	}
 	return strings.Join(parts, " ")
 }
@@ -104,7 +165,7 @@ func (s *sequences) get(name string) *sequence {
 
 func (s *sequences) has(name string, n int) bool {
 	q := s.get(name)
-	return q != nil && q.nums[n]
+	return q != nil && q.nums.has(n)
 }
 
 // set puts n in (on) or out of a sequence.
@@ -114,16 +175,16 @@ func (s *sequences) set(name string, n int, on bool) {
 		if !on {
 			return
 		}
-		q = &sequence{name: name, nums: map[int]bool{}}
+		q = &sequence{name: name}
 		s.list = append(s.list, q)
 	}
-	if q.nums[n] == on {
+	if q.nums.has(n) == on {
 		return
 	}
 	if on {
-		q.nums[n] = true
+		q.nums = q.nums.add(n)
 	} else {
-		delete(q.nums, n)
+		q.nums = q.nums.del(n)
 	}
 	q.changed, s.dirty = true, true
 }
@@ -131,8 +192,8 @@ func (s *sequences) set(name string, n int, on bool) {
 // removeNum takes a removed message out of every sequence, as nmh rmm does.
 func (s *sequences) removeNum(n int) {
 	for _, q := range s.list {
-		if q.nums[n] {
-			delete(q.nums, n)
+		if q.nums.has(n) {
+			q.nums = q.nums.del(n)
 			q.changed, s.dirty = true, true
 		}
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"github.com/tenox7/neopine/internal/msg"
 	"os"
 	"path/filepath"
 	"slices"
@@ -330,7 +331,9 @@ func envelopeLog(ac *Account, folder string, uids []mail.UID) []string {
 }
 
 func logLine(e *mail.Envelope) string {
-	return fmt.Sprintf("  %s | %s | %s | %s", e.Date.Format("2006-01-02"), e.FromDisplay(), e.Subject, e.MessageID)
+	// Server envelopes are not cleaned: a newline must not make a fake line.
+	c := msg.SanitizeLine
+	return fmt.Sprintf("  %s | %s | %s | %s", e.Date.Format("2006-01-02"), c(e.FromDisplay()), c(e.Subject), c(e.MessageID))
 }
 
 // writeRemovedLog adds the removal to removed.log. A log that cannot be

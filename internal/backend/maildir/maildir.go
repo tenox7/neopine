@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,6 +99,9 @@ func (s *Store) Folders(context.Context) ([]mail.Folder, error) {
 		n := e.Name()
 		if !e.IsDir() || len(n) < 2 || n[0] != '.' || n == ".." {
 			continue
+		}
+		if d, err := s.dir(n[1:]); err != nil || d == s.root {
+			continue // a name NeoPine cannot use ("..x", ".INBOX")
 		}
 		if isMaildir(filepath.Join(s.root, n)) {
 			names = append(names, n[1:])
@@ -199,15 +203,7 @@ func (s *Store) scanLocked(folder string) (*index, error) {
 		return nil, fmt.Errorf("%s: %w", folder, mail.ErrNoFolder)
 	}
 	// Mail in new/ has been seen by a client now: it belongs in cur/.
-	if ents, err := os.ReadDir(filepath.Join(dir, "new")); err == nil {
-		for _, e := range ents {
-			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-				continue
-			}
-			_ = os.Rename(filepath.Join(dir, "new", e.Name()), filepath.Join(dir, "cur", key(e.Name())+":2,"))
-		}
-	}
-	ents, err := os.ReadDir(filepath.Join(dir, "cur"))
+	list, err := mailfile.MaildirScan(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -215,16 +211,9 @@ func (s *Store) scanLocked(folder string) (*index, error) {
 		name  string
 		mtime time.Time
 	}
-	var files []file
-	for _, e := range ents {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		fi, err := e.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, file{e.Name(), fi.ModTime()})
+	files := make([]file, 0, len(list))
+	for _, f := range list {
+		files = append(files, file{f.Name, f.Info.ModTime()})
 	}
 	sort.Slice(files, func(i, j int) bool {
 		if !files[i].mtime.Equal(files[j].mtime) {
@@ -364,15 +353,27 @@ func parseFlags(name string) mail.Flags {
 	return fs
 }
 
-func infoSuffix(fs mail.Flags) string {
-	var b strings.Builder
-	b.WriteString(":2,")
+func infoSuffix(fs mail.Flags) string { return info("", fs) }
+
+// info is the ":2,LETTERS" part of a file name with the flags fs. Letters
+// of name that NeoPine does not know (other programs' keywords, lower
+// case) stay.
+func info(name string, fs mail.Flags) string {
+	var b []byte
 	for _, fl := range flagLetters {
 		if fs.Has(fl.f) {
-			b.WriteByte(fl.c)
+			b = append(b, fl.c)
 		}
 	}
-	return b.String()
+	if i := strings.Index(filepath.Base(name), ":2,"); i >= 0 {
+		for _, c := range []byte(filepath.Base(name)[i+3:]) {
+			if (c < 'A' || c > 'Z') && c != '/' && !slices.Contains(b, c) {
+				b = append(b, c)
+			}
+		}
+	}
+	slices.Sort(b)
+	return ":2," + string(b)
 }
 
 // SetFlags renames the files to carry the new flags.
@@ -392,11 +393,11 @@ func (s *Store) SetFlags(_ context.Context, folder string, uids []mail.UID, fl [
 				delete(fs, f)
 			}
 		}
-		np := filepath.Join(filepath.Dir(p), key(p)+infoSuffix(fs))
+		np := filepath.Join(filepath.Dir(p), key(p)+info(p, fs))
 		if np == p {
 			continue
 		}
-		if err := os.Rename(p, np); err != nil {
+		if err := mailfile.Rename(p, np); err != nil {
 			return err
 		}
 		s.folders[folder].files[uid] = np
@@ -411,6 +412,9 @@ func (s *Store) Copy(_ context.Context, folder string, uids []mail.UID, dest str
 	ddir, err := s.dir(dest)
 	if err != nil {
 		return err
+	}
+	if !isMaildir(ddir) {
+		return fmt.Errorf("%s: %w", dest, mail.ErrNoFolder)
 	}
 	for _, uid := range uids {
 		p, err := s.pathLocked(folder, uid)
@@ -439,14 +443,35 @@ func (s *Store) Move(_ context.Context, folder string, uids []mail.UID, dest str
 	if !isMaildir(ddir) {
 		return fmt.Errorf("%s: %w", dest, mail.ErrNoFolder)
 	}
+	sdir, err := s.dir(folder)
+	if err != nil {
+		return err
+	}
+	if sdir == ddir {
+		return fmt.Errorf("cannot move %s into itself", dest)
+	}
 	for _, uid := range uids {
 		p, err := s.pathLocked(folder, uid)
 		if err != nil {
 			return err
 		}
-		if err := os.Rename(p, filepath.Join(ddir, "cur", filepath.Base(p))); err != nil {
+		// Never over a file of the same name in dest: that message
+		// would be lost. Such a message gets a new name.
+		np := filepath.Join(ddir, "cur", filepath.Base(p))
+		err = mailfile.Rename(p, np)
+		if errors.Is(err, fs.ErrExist) {
+			raw, rerr := os.ReadFile(p)
+			if rerr != nil {
+				return rerr
+			}
+			if _, err = deliver(ddir, raw, parseFlags(p)); err == nil {
+				err = os.Remove(p)
+			}
+		}
+		if err != nil {
 			return err
 		}
+		mailfile.SyncDir(filepath.Join(ddir, "cur"))
 		idx := s.folders[folder]
 		delete(idx.files, uid)
 		delete(idx.byKey, key(p))
@@ -498,21 +523,37 @@ func (s *Store) Append(_ context.Context, folder string, raw []byte, fl []mail.F
 var deliveries atomic.Int64
 
 // deliver writes raw through tmp/ into cur/ under a unique name and returns
-// the new path.
-func deliver(dir string, raw []byte, fs mail.Flags) (string, error) {
+// the new path. The file and cur are on disk (fsync) when it returns: the
+// caller may then remove the original.
+func deliver(dir string, raw []byte, fl mail.Flags) (string, error) {
 	host, _ := os.Hostname()
 	host = strings.NewReplacer("/", `\057`, ":", `\072`).Replace(host)
 	now := time.Now()
-	name := fmt.Sprintf("%d.M%dP%dQ%d.%s", now.Unix(), now.Nanosecond()/1000, os.Getpid(), deliveries.Add(1), host)
-	tmp := filepath.Join(dir, "tmp", name)
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	name := fmt.Sprintf("%d.M%06dP%dQ%d.%s", now.Unix(), now.Nanosecond()/1000, os.Getpid(), deliveries.Add(1), host)
+	if err := os.MkdirAll(filepath.Join(dir, "tmp"), 0o700); err != nil {
 		return "", err
 	}
-	p := filepath.Join(dir, "cur", name+infoSuffix(fs))
-	if err := os.Rename(tmp, p); err != nil {
+	tmp := filepath.Join(dir, "tmp", name)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if _, err = f.Write(raw); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		os.Remove(tmp)
 		return "", err
 	}
+	p := filepath.Join(dir, "cur", name+infoSuffix(fl))
+	if err := mailfile.Rename(tmp, p); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	mailfile.SyncDir(filepath.Join(dir, "cur"))
 	return p, nil
 }
 
@@ -591,8 +632,11 @@ func (s *Store) RenameFolder(_ context.Context, from, to string) error {
 	if src == s.root || dst == s.root {
 		return errors.New("cannot rename INBOX")
 	}
-	if _, err := os.Stat(dst); err == nil {
+	if _, err := os.Lstat(dst); err == nil {
 		return fmt.Errorf("%s: already exists", to)
+	}
+	if !isMaildir(src) {
+		return fmt.Errorf("%s: %w", from, mail.ErrNoFolder)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -600,17 +644,24 @@ func (s *Store) RenameFolder(_ context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
+	// All names are checked before anything moves: a rename that stops
+	// half way would leave folders under the wrong names.
 	prefix := delim + from + delim
+	moves := [][2]string{}
 	for _, e := range ents {
 		if strings.HasPrefix(e.Name(), prefix) {
 			child := delim + to + delim + strings.TrimPrefix(e.Name(), prefix)
-			if err := os.Rename(filepath.Join(s.root, e.Name()), filepath.Join(s.root, child)); err != nil {
-				return err
+			if _, err := os.Lstat(filepath.Join(s.root, child)); err == nil {
+				return fmt.Errorf("%s: already exists", child[1:])
 			}
+			moves = append(moves, [2]string{filepath.Join(s.root, e.Name()), filepath.Join(s.root, child)})
 		}
 	}
-	if err := os.Rename(src, dst); err != nil {
-		return err
+	moves = append(moves, [2]string{src, dst})
+	for _, m := range moves {
+		if err := os.Rename(m[0], m[1]); err != nil {
+			return err
+		}
 	}
 	for name := range s.folders {
 		if name == from || strings.HasPrefix(name, from+delim) {

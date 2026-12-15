@@ -16,6 +16,9 @@ func HalfBlocks(img image.Image, maxCols, maxRows int) []string {
 	if b.Dx() == 0 || b.Dy() == 0 || maxCols <= 0 || maxRows <= 0 {
 		return nil
 	}
+	// Never more cells than pixels (Fit does not scale up); this also
+	// keeps the products below from overflowing.
+	maxCols, maxRows = min(maxCols, b.Dx()), min(maxRows, (b.Dy()+1)/2)
 	// Cells are about twice as tall as wide: one cell = 1x2 pixels here.
 	cols := maxCols
 	rows := cols * b.Dy() / b.Dx() / 2

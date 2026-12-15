@@ -34,8 +34,16 @@ func (e *LineEdit) Set(s string) {
 }
 
 // Insert types s at the cursor.
+// Line ends and tabs become spaces; other control characters (escape
+// sequences in pasted text) are dropped, so they never reach the terminal.
 func (e *LineEdit) Insert(s string) {
 	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s)
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return -1
+		}
+		return r
+	}, s)
 	ins := []rune(s)
 	e.r = append(e.r[:e.pos], append(ins, e.r[e.pos:]...)...)
 	e.pos += len(ins)
@@ -119,8 +127,19 @@ func (e *LineEdit) Render(th *Theme, width int) (string, int) {
 	if e.pos < e.scroll {
 		e.scroll = e.pos
 	}
-	for e.scroll < e.pos && msg.Width(string(shown[e.scroll:e.pos])) >= width {
-		e.scroll++
+	// Scroll so the cursor fits: walk back from it, once (a paste can be
+	// very long).
+	if msg.Width(string(shown[e.scroll:e.pos])) >= width {
+		s, w := e.pos, 0
+		for s > 0 {
+			rw := msg.Width(string(shown[s-1]))
+			if w+rw >= width {
+				break
+			}
+			w += rw
+			s--
+		}
+		e.scroll = s
 	}
 	vis := th.T(string(shown[e.scroll:]))
 	cur := msg.Width(th.T(string(shown[e.scroll:e.pos])))
