@@ -241,7 +241,8 @@ func (s *FolderList) del(a *App) tea.Cmd {
 		return nil
 	}
 	a.Status("Counting the messages in %q...", name)
-	return a.deleteFolder(ac, name)
+	// Moves that wait go first: they name messages of a folder.
+	return tea.Batch(a.startMoves(true), a.deleteFolder(ac, name))
 }
 
 func (s *FolderList) rename(a *App) tea.Cmd {
@@ -254,6 +255,11 @@ func (s *FolderList) rename(a *App) tea.Cmd {
 		to := strings.TrimSpace(v)
 		if to == "" || to == name {
 			return nil
+		}
+		if len(a.moves) > 0 || a.moving > 0 {
+			// The moves name the folder: they must be done first.
+			a.Error("Mail is still moving. Nothing renamed: try again in a moment")
+			return a.startMoves(true)
 		}
 		return a.op(fmt.Sprintf("Folder %q renamed to %q", name, to), false, func(ctx context.Context) error {
 			return ac.Store.RenameFolder(ctx, name, to)

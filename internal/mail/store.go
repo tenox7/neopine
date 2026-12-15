@@ -101,3 +101,24 @@ var (
 	// of the folder at once.
 	ErrExpungeAll = errors.New("the server can only expunge all deleted messages of the folder at once")
 )
+
+type uidValidityKey struct{}
+
+// WithUIDValidity returns a context that says which UIDVALIDITY the UIDs
+// of a call belong to. A store that has UIDVALIDITY (IMAP) then fails with
+// ErrFolderChanged when the folder has another one now. Use it for a call
+// that runs some time after the user chose the messages (a move that
+// waited). 0 means: not known.
+func WithUIDValidity(ctx context.Context, uv uint32) context.Context {
+	if uv == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, uidValidityKey{}, uv)
+}
+
+// UIDValidityOf returns the UIDVALIDITY given by WithUIDValidity, 0 when
+// there is none.
+func UIDValidityOf(ctx context.Context) uint32 {
+	uv, _ := ctx.Value(uidValidityKey{}).(uint32)
+	return uv
+}

@@ -60,7 +60,8 @@ One line per message:
 Moving:   arrows, P/N, - and Space page, Home/End, Tab next new message
 Viewing:  Return, > or V opens; a double click opens
 Acting:   D delete (moves to Trash; see Setup > Accounts > F)
-          U undelete  X expunge (asks, then removes marked mail for good)
+          U undo the last D or S; on a message marked D: undelete
+          X expunge (asks, then removes marked mail for good)
           R reply     F forward     S save to folder (moves it there)
           * flag      E export to a file    | pipe to a command
           T take the sender's address into the address book
@@ -68,6 +69,12 @@ Acting:   D delete (moves to Trash; see Setup > Accounts > F)
           G go to another folder      ^R check for new mail now
 
 When messages are marked, D, U, S and * work on all of them.
+
+D and S take the mail out of the list at once.  The server moves it 60
+seconds after your last D, S or U (undo-seconds in Setup > Config; 0 =
+at once).  Until then U brings the last ones back.  The status line
+tells how many messages wait.  They also move when you open another
+folder, press X, or quit.
 
 Headers load as you scroll, so very large folders open at once.
 New mail is noticed at once (IMAP IDLE) or every check-interval seconds.
@@ -77,7 +84,8 @@ const helpViewer = `HELP FOR THE MESSAGE TEXT
 
 Moving:   arrows scroll, Space and - page, Home/End, the mouse wheel
           N and P go to the next and previous message
-Acting:   R reply   F forward   D delete   U undelete   S save   * flag
+Acting:   R reply   F forward   D delete   S save   * flag
+          U undo the last D or S (it shows the message again)
           E export  | pipe      T take address      W search the text
 Parts:    > or V lists the attachments: view, save, pipe, open
 Headers:  H shows every header line, H again the short form

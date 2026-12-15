@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -87,35 +86,23 @@ func (a *App) deleteMsgs(f *Folder, uids []mail.UID, advance bool) tea.Cmd {
 	return a.moveMsgs(f, uids, trash, "Trash")
 }
 
-// moveMsgs moves messages and takes them out of the view at once. If the
-// server fails, the reload brings them back.
+// moveMsgs moves messages to Trash and takes them out of the view at
+// once. The server is told after undo_seconds (moves.go): until then U
+// brings them back. If the server fails, they show again.
 func (a *App) moveMsgs(f *Folder, uids []mail.UID, dest, label string) tea.Cmd {
-	ac, name := f.acct, f.name
-	f.Remove(uids)
-	text := fmt.Sprintf("%s moved to %s", capital(count(len(uids))), label)
-	return func() tea.Msg {
-		ctx, cancel := ctxT()
-		defer cancel()
-		err := ac.Store.Move(ctx, name, uids, dest)
-		if errors.Is(err, mail.ErrLeftDeleted) {
-			return opDoneMsg{text: fmt.Sprintf("%s copied to %s. The server cannot remove only them, so they stay marked deleted here", capital(count(len(uids))), label), reload: true}
-		}
-		if err != nil {
-			err = fmt.Errorf("move to %s failed, nothing deleted: %w", label, err)
-		}
-		return opDoneMsg{text: text, err: err, reload: true}
-	}
+	return a.queueMove(f, &move{uids: uids, dest: dest, label: label, key: "D"})
 }
 
 // askRemove asks, then removes messages for good (delete_model =
 // "remove", and Gmail).
 func (a *App) askRemove(f *Folder, uids []mail.UID, note string) tea.Cmd {
+	uv := f.state.UIDValidity
 	a.confirmRemove(len(uids), fmt.Sprintf("%q", f.name), note, func(a *App) tea.Cmd {
 		for _, u := range uids {
 			f.SetFlag(u, mail.FlagDeleted, true)
 		}
 		f.marked = map[mail.UID]bool{}
-		return a.purge(purgeJob{acct: f.acct, folder: f.name, uids: uids, flag: true, why: "delete"}, nil)
+		return a.purge(purgeJob{acct: f.acct, folder: f.name, uids: uids, uv: uv, flag: true, why: "delete"}, nil)
 	}, nil)
 	return nil
 }
@@ -126,19 +113,23 @@ func (a *App) expunge() tea.Cmd {
 	if f == nil {
 		return nil
 	}
+	// X means: make the folder on the server as it shows here. The moves
+	// that wait go now (they are not part of the question below).
+	moves := a.startMoves(true)
 	uids := f.Deleted()
 	if len(uids) == 0 {
 		a.Status("No messages are marked for deletion in %q", f.name)
-		return nil
+		return moves
 	}
 	where := fmt.Sprintf("%q", f.name)
 	if f.IsTrash() {
 		where = "Trash"
 	}
+	uv := f.state.UIDValidity
 	a.confirmRemove(len(uids), where, "", func(a *App) tea.Cmd {
-		return a.purge(purgeJob{acct: f.acct, folder: f.name, uids: uids, why: "expunge (X)"}, nil)
+		return a.purge(purgeJob{acct: f.acct, folder: f.name, uids: uids, uv: uv, why: "expunge (X)"}, nil)
 	}, nil)
-	return nil
+	return moves
 }
 
 // askTrash runs when the Trash folder of an account is not known: the user

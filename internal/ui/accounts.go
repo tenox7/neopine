@@ -126,8 +126,13 @@ func removeAccount(a *App, ac *Account) {
 	if err := a.creds.RemoveSaved(ac.Cfg); err != nil {
 		a.debugf("keychain: %v", err)
 	}
-	if ac.Store != nil {
-		go ac.Store.Close()
+	// Moves that wait (D, S) go first, as at quit; then the store closes.
+	moves := a.movesOf(ac)
+	if st := ac.Store; st != nil {
+		go func() {
+			moves()
+			st.Close()
+		}()
 	}
 	if a.folder != nil && a.folder.acct == ac {
 		a.folder, a.cur = nil, nil

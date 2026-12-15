@@ -74,12 +74,20 @@ type monkeyRun struct {
 	ids   map[string]bool // Message-IDs at the start
 	acct  string          // the account name the ids belong to
 	steps int
+	undo  bool // undo_seconds is on: D and S wait, and the monkey ends the wait now and then
+	// Counts for the log: events with a move that waits, undos, moves done.
+	waited, undone, moved int
 }
 
 func monkey(t *testing.T, seed uint64, steps int) {
 	sandbox(t)
 	m := &monkeyRun{t: t, rnd: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))}
-	m.start("")
+	// Half of the seeds run with moves that wait (undo_seconds).
+	general := "undo_seconds = 0\n"
+	if m.undo = seed%2 == 1; m.undo {
+		general = "undo_seconds = 60\n"
+	}
+	m.start(general)
 	m.ids, m.acct = m.storeIDs(), m.acctName()
 	if len(m.ids) == 0 {
 		t.Fatal("the demo store has no messages")
@@ -93,6 +101,7 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		m.steps = i
 		m.event()
 		m.checkView()
+		m.checkHidden()
 		if m.ta.a.quitting {
 			m.logf("(quit: start again)")
 			m.checkMail()
@@ -103,6 +112,7 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	m.checkMail()
+	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done", m.undo, m.waited, m.undone, m.moved)
 }
 
 // start makes a new App on the same demo store (stores are kept by
@@ -151,6 +161,11 @@ func (m *monkeyRun) event() {
 	n := r.IntN(100)
 	var msg tea.Msg
 	switch {
+	case m.undo && r.IntN(15) == 0:
+		// The wait of the moves ends (the timer), or an old timer fires.
+		msg = moveTickMsg{seq: m.ta.a.moveSeq - r.IntN(2)}
+	case m.undo && len(m.ta.a.moves) > 0 && r.IntN(4) == 0:
+		msg = tea.KeyPressMsg{Code: 'u', Text: "u"}
 	case n < 40:
 		c := monkeyCmds[r.IntN(len(monkeyCmds))]
 		msg = tea.KeyPressMsg{Code: c, Text: string(c)}
@@ -251,6 +266,57 @@ func (m *monkeyRun) junk() string {
 		}
 	}
 	return b.String()
+}
+
+// checkHidden: a message is out of the index only while its move waits.
+// (The helper runs every command to its end, so no move runs now.)
+func (m *monkeyRun) checkHidden() {
+	a := m.ta.a
+	f := a.folder
+	if a.quitting || f == nil {
+		return
+	}
+	if a.moving != 0 {
+		m.fail("%d move commands still run after the event", a.moving)
+	}
+	if len(a.moves) > 0 {
+		m.waited++
+	}
+	if strings.HasPrefix(a.status, "Undone:") {
+		m.undone++
+	}
+	if strings.Contains(a.status, " moved to ") {
+		m.moved++
+	}
+	waits := map[mail.UID]bool{}
+	for _, mv := range a.moves {
+		if !m.undo && !mv.now {
+			m.fail("a move waits, but undo_seconds is 0")
+		}
+		if mv.acct == f.acct && mv.folder == f.name {
+			for _, u := range mv.uids {
+				waits[u] = true
+			}
+		}
+	}
+	for u := range f.hidden {
+		if !waits[u] {
+			m.fail("message %d of %q is hidden, but no move waits for it", u, f.name)
+		}
+	}
+	shown := map[mail.UID]bool{}
+	for _, u := range f.order {
+		if shown[u] {
+			m.fail("message %d shows twice in the index", u)
+		}
+		shown[u] = true
+		if f.hidden[u] {
+			m.fail("message %d is hidden and shows in the index", u)
+		}
+	}
+	if f.Count() > 0 && (f.cur < 0 || f.cur >= f.Count()) {
+		m.fail("the cursor is at %d of %d messages", f.cur, f.Count())
+	}
 }
 
 // checkView: the screen fits the terminal.
@@ -390,8 +456,21 @@ func (m *monkeyRun) acctName() string {
 	return m.ta.a.accounts[0].Name()
 }
 
+// isDemo: the first account is still a demo account. The setup screen can
+// change its type; then there is no demo store to look at.
+func (m *monkeyRun) isDemo() bool {
+	return len(m.ta.a.accounts) > 0 && m.ta.a.accounts[0].Cfg.Type == "demo"
+}
+
 // checkMail: every message of the start is in a folder or has a copy.
 func (m *monkeyRun) checkMail() {
+	if !m.isDemo() {
+		if m.acct != "" {
+			m.logf("(account %q is not a demo account any more: no mail check)", m.acct)
+		}
+		m.acct, m.ids = "", nil
+		return
+	}
 	if name := m.acctName(); name != m.acct {
 		// The account was renamed or replaced in the setup screen: the
 		// demo keeps a store for each name, so a new name has new mail.

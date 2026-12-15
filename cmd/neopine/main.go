@@ -3,13 +3,16 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"os/signal"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -159,9 +162,26 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 	if vt != nil {
 		app.SetAfterExec(func() { _ = vt.Resume() })
 	}
+	// A closed terminal (SIGHUP) ends the program as Quit does, so the
+	// moves that wait can still be done below.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		<-hup
+		p.Quit()
+	}()
 	_, err = p.Run()
+	signal.Stop(hup)
 	if vt != nil {
 		os.Stdout.WriteString(vt.Reset() + "\x1b[H\x1b[2J")
+	}
+	// The program ended without Q (a signal, a lost terminal) while D or
+	// S moves still waited (undo_seconds): try them once. What does not
+	// move stays in its folder. After a panic nothing is tried.
+	if !errors.Is(err, tea.ErrProgramPanic) {
+		for _, msg := range app.FinishMoves(5 * time.Second) {
+			fmt.Fprintln(os.Stderr, "neopine:", msg)
+		}
 	}
 	// Local mailboxes (mbox) write their last changes while closing.
 	for _, msg := range app.WaitClosed(30 * time.Second) {

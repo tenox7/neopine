@@ -302,12 +302,24 @@ func Cleanup(ctx context.Context, s mail.Store, prefix string) error {
 	sort.Slice(list, func(i, j int) bool { return len(list[i].Name) > len(list[j].Name) })
 	for _, f := range list {
 		if strings.HasPrefix(f.Name, prefix) {
-			if err := s.DeleteFolder(ctx, f.Name); err != nil {
+			err := s.DeleteFolder(ctx, f.Name)
+			if cyrusSameSecond(err) {
+				time.Sleep(1100 * time.Millisecond)
+				err = s.DeleteFolder(ctx, f.Name)
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("delete %q: %w", f.Name, err))
 			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// cyrusSameSecond: Cyrus (delayed delete) keeps a deleted folder under a
+// name with the time in seconds. A second DELETE of the same name in the
+// same second fails "Mailbox already exists", and the folder stays.
+func cyrusSameSecond(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Mailbox already exists")
 }
 
 // CleanInbox removes the messages of runs (Message-ID nf.*@neopine.test)
@@ -834,6 +846,11 @@ func (r *runner) opDelete(ctx context.Context) error {
 		// UW imapd: another session has the folder open. Nothing changed.
 		r.logf("  -> refused: %v", err)
 		r.res.Refused = append(r.res.Refused, "delete of an open folder: "+err.Error())
+		return r.verify(ctx, "delete (refused)")
+	}
+	if cyrusSameSecond(err) {
+		r.logf("  -> refused: %v", err)
+		r.res.Refused = append(r.res.Refused, "second delete of a name in one second: "+err.Error())
 		return r.verify(ctx, "delete (refused)")
 	}
 	if err := r.result("delete", err); err != nil {

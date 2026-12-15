@@ -45,6 +45,10 @@ type General struct {
 	DeleteModel   string `toml:"delete_model"`    // trash | mark | remove (default trash), see DeleteModels
 	// EmptyTrashOnQuit removes everything in Trash at quit: no | ask | yes (default no).
 	EmptyTrashOnQuit string `toml:"empty_trash_on_quit"`
+	// UndoSeconds: D (to Trash) and S (to a folder) hide the mail at once
+	// and move it this many seconds after the last D, S or U, so U can
+	// undo. Default 60; 0 = move at once, no undo.
+	UndoSeconds *int `toml:"undo_seconds"`
 	// ConfirmCount: removing more messages than this for good needs the
 	// count typed, not one key (default 20).
 	ConfirmCount int `toml:"confirm_count"`
@@ -341,6 +345,19 @@ func (c *Config) EmptyTrashFor(a *Account) string {
 		}
 	}
 	return "no"
+}
+
+// DefaultUndoSeconds is how long a move waits when undo_seconds is not set.
+const DefaultUndoSeconds = 60
+
+// UndoWait returns how many seconds D and S wait before the mail moves
+// (undo_seconds). 0 = no wait, no undo.
+func (c *Config) UndoWait() int {
+	p := c.General.UndoSeconds
+	if p == nil {
+		return DefaultUndoSeconds
+	}
+	return min(max(0, *p), 3600)
 }
 
 // LocalTrashPrefix in trash_folder puts deleted mail in a folder of the

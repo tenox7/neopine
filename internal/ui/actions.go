@@ -228,19 +228,9 @@ func (a *App) saveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 			create = true
 		}
 		if deleteAfter && a.deleteModel(ac) != config.DeleteMark {
-			// Save is a move: the server copies first, then removes.
-			mv := a.moveMsgs(f, uids, dest, fmt.Sprintf("%q", dest))
-			if !create {
-				return mv
-			}
-			return func() tea.Msg {
-				ctx, cancel := ctxT()
-				defer cancel()
-				if err := ac.Store.CreateFolder(ctx, dest); err != nil {
-					return opDoneMsg{err: fmt.Errorf("cannot create %q, nothing saved: %w", dest, err), reload: true}
-				}
-				return mv()
-			}
+			// Save is a move: the server copies first, then removes. It
+			// waits as D does (moves.go), so U can undo it.
+			return a.queueMove(f, &move{uids: uids, dest: dest, create: create, label: fmt.Sprintf("%q", dest), key: "S"})
 		}
 		if deleteAfter {
 			// Pine: the original is marked deleted; quit can remove it
@@ -545,10 +535,23 @@ func (a *App) handleSearch(m searchDoneMsg) {
 		}
 		return
 	}
-	for _, u := range m.uids {
-		f.marked[u] = true
+	// Only messages the index shows: not ones whose move waits.
+	shown := make(map[mail.UID]bool, len(f.order))
+	for _, u := range f.order {
+		shown[u] = true
 	}
-	a.Status("%d message%s marked; D, U, S, * now work on all of them", len(m.uids), plural(len(m.uids)))
+	n := 0
+	for _, u := range m.uids {
+		if shown[u] {
+			f.marked[u] = true
+			n++
+		}
+	}
+	if n == 0 {
+		a.Status("%q not found", m.word)
+		return
+	}
+	a.Status("%d message%s marked; D, U, S, * now work on all of them", n, plural(n))
 }
 
 func (a *App) sortPrompt(f *Folder) tea.Cmd {

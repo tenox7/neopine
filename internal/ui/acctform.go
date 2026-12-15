@@ -480,8 +480,10 @@ func (a *App) replaceAccount(orig, c *config.Account) tea.Cmd {
 	}
 	a.Status("Account %q saved; connecting again...", c.Name)
 	st := old.Store
+	moves := a.movesOf(old) // moves that wait (D, S) go first, as at quit
 	return func() tea.Msg {
 		if st != nil {
+			moves()
 			done := make(chan struct{})
 			go func() { st.Close(); close(done) }()
 			select {

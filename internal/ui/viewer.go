@@ -80,6 +80,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 	}
+	nameUndo(a, keys)
 	return append(keys, userKeys(a, "view")...)
 }
 
@@ -172,6 +173,13 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		}
 		return cmd, true
 	case "u":
+		if cmd, undone, ok := a.undoKey(s.f, []mail.UID{s.uid}); ok {
+			if undone {
+				// Show the message that came back.
+				return tea.Batch(cmd, a.viewMessage(s.f.cur)), true
+			}
+			return cmd, true
+		}
 		return a.setFlag([]mail.UID{s.uid}, mail.FlagDeleted, false, false), true
 	case "*":
 		on := !s.f.Flags(s.uid).Has(mail.FlagFlagged)

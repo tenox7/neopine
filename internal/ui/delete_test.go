@@ -46,6 +46,11 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	t.Setenv("NEOPINE_CONFIG_DIR", dir)
 	t.Setenv("NEOPINE_CACHE_DIR", filepath.Join(dir, "cache"))
 	path := filepath.Join(dir, "config.toml")
+	if !strings.Contains(general, "undo_seconds") {
+		// D and S tell the server at once: most tests look at the server
+		// right after the key. undo_test.go tests the wait.
+		general = "undo_seconds = 0\n" + general
+	}
 	toml := "[general]\nconfirm_quit = false\nkeyring = false\n" + general + "\n[[account]]\nname = \"" + t.Name() + "\"\n" + account
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatal(err)

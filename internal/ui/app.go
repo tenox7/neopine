@@ -83,8 +83,17 @@ type App struct {
 	// (quit removes only these). quitQueue: the steps of quitting.
 	sessionDeleted map[*Account]map[string]map[mail.UID]bool
 	quitQueue      []func(a *App) tea.Cmd
-	purgeSync      bool // tests: purge works before its command returns
-	noTimers       bool // tests: no status or check ticks, so the helper can wait for slow commands
+	// Moves (D to Trash, S to a folder) that wait or run: moves.go.
+	moves     []*move              // hidden from the view, the server is not told yet
+	moving    int                  // move commands that run now
+	moveSeq   int                  // bumps when the wait starts again: older timers do nothing
+	movesIdle func(a *App) tea.Cmd // runs when no move runs any more (quit)
+	lastMove  *move                // the last move the server did, for U after it
+	reloadSeq int                  // counts folder opens
+	reloadMin int                  // reloads older than this may show moved mail: dropped
+
+	purgeSync bool // tests: purge works before its command returns
+	noTimers  bool // tests: no status or check ticks, so the helper can wait for slow commands
 }
 
 // New builds the app.
@@ -314,6 +323,16 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.Compose(&msg.Draft{To: parseAddrs(m.to)}, nil)
 	case withMsgMsg:
 		return a.handleWithMsg(m)
+	case msgsMsg:
+		var cmds []tea.Cmd
+		for _, one := range m {
+			cmds = append(cmds, a.update(one))
+		}
+		return tea.Batch(cmds...)
+	case movesDoneMsg:
+		return a.handleMovesDone(m)
+	case moveTickMsg:
+		return a.handleMoveTick(m)
 	case purgeDoneMsg:
 		return a.handlePurgeDone(m)
 	case trashListedMsg:
@@ -464,7 +483,17 @@ func (a *App) quit() tea.Cmd {
 		a.plugins.FireSync(plugin.EventQuit, nil, 3*time.Second)
 		return tea.Quit
 	}
-	steps := func(a *App) tea.Cmd { return a.quitSteps(doQuit) }
+	// The last step: a D or S made while the steps ran still goes to the
+	// server before the stores close.
+	var last func(a *App) tea.Cmd
+	last = func(a *App) tea.Cmd {
+		if cmd := a.movesCmd(true, true); cmd != nil || a.moving > 0 {
+			a.movesIdle = last
+			return cmd
+		}
+		return doQuit(a)
+	}
+	steps := func(a *App) tea.Cmd { return a.quitSteps(last) }
 	if config.Bool(a.cfg.General.ConfirmQuit, true) {
 		a.Ask("Really quit NeoPine?", "y", steps)
 		return nil
@@ -629,12 +658,17 @@ func (a *App) statusLine() (above []string, line string, cur int) {
 	if a.prompt != nil {
 		return a.prompt.render(a.th, a.w)
 	}
-	if a.status == "" {
+	status := a.status
+	if status == "" {
+		// Moves that wait: the line stays until they are done or undone.
+		status = a.movesHint()
+	}
+	if status == "" {
 		return nil, "", -1
 	}
-	text := "[" + a.th.T(a.status) + "]"
+	text := "[" + a.th.T(status) + "]"
 	st := a.th.Status
-	if a.statusErr {
+	if a.statusErr && a.status != "" {
 		st = a.th.Error
 	}
 	if msg.Width(text) <= a.w {

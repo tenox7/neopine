@@ -38,6 +38,10 @@ type Account struct {
 	// its folders are known. rolesAsked: shown already this session.
 	mustCheckRoles, rolesAsked bool
 
+	// leavesDeleted: the server could not finish a move (the originals
+	// stayed marked deleted), so moves of this account do not wait.
+	leavesDeleted bool
+
 	watches map[string]context.CancelFunc // folder -> running IDLE
 	counts  map[string]int                // last UIDNEXT (or count) of watched folders
 }
@@ -135,6 +139,7 @@ type folderOpenedMsg struct {
 	err    error
 	reopen bool // a refresh of the open folder
 	focus  bool // show the index when done
+	seq    int  // App.reloadSeq when the open began
 }
 
 type envelopesMsg struct {
@@ -243,12 +248,28 @@ func (a *App) foldersCmd(ac *Account) tea.Cmd {
 	}
 }
 
+// openCmd opens a folder. reopen: it is a refresh of the open folder.
+// Else another folder opens, and the moves that wait go to the server
+// first, so that folder shows them (U cannot undo them any more).
 func (a *App) openCmd(ac *Account, name string, reopen, focus bool) tea.Cmd {
-	return func() tea.Msg {
+	a.reloadSeq++
+	seq := a.reloadSeq
+	open := func() tea.Msg {
 		ctx, cancel := ctxT()
 		defer cancel()
 		st, err := ac.Store.Open(ctx, name)
-		return folderOpenedMsg{acct: ac, name: name, state: st, err: err, reopen: reopen, focus: focus}
+		return folderOpenedMsg{acct: ac, name: name, state: st, err: err, reopen: reopen, focus: focus, seq: seq}
+	}
+	if reopen {
+		return open
+	}
+	moves := a.startMoves(true)
+	if moves == nil {
+		return open
+	}
+	return func() tea.Msg {
+		done := moves()
+		return msgsMsg{open(), done}
 	}
 }
 
@@ -453,11 +474,22 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 		return nil, true
 
 	case folderOpenedMsg:
+		if m.reopen {
+			// A refresh. Drop it when the user opened another folder
+			// meanwhile (it must not come back), or when moves ended
+			// after it began (it may still list the moved mail).
+			if a.folder == nil || a.folder.acct != m.acct || a.folder.name != m.name || m.seq < a.reloadMin {
+				return nil, true
+			}
+		}
 		if m.err != nil {
 			a.Error("Cannot open %q: %v", m.name, m.err)
 			return nil, true
 		}
-		if m.reopen && a.folder != nil && a.folder.acct == m.acct && a.folder.name == m.name {
+		if m.reopen {
+			if m.state.UIDValidity != a.folder.state.UIDValidity {
+				a.dropMoves(m.acct, m.name) // their UIDs name other messages now
+			}
 			added := a.folder.Reload(m.state)
 			if added > 0 {
 				a.newMail(m.acct, m.name, added)
@@ -476,7 +508,9 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 		if m.focus {
 			a.showIndex()
 		}
-		return nil, true
+		// Moves made in the old folder while this one opened: U cannot
+		// reach them any more, so they go now.
+		return a.startMoves(true), true
 
 	case envelopesMsg:
 		f := a.folder

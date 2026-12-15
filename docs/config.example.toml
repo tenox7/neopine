@@ -17,6 +17,7 @@ check_interval = 120        # seconds
 #   remove = remove for good at once, after a question.
 # On Gmail, D asks first where it would only mark: Gmail removes marked mail at once.
 delete_model = "trash"
+undo_seconds = 60           # D (to Trash) and S hide mail at once and move it this long after the last D, S or U; U undoes. 0 = move at once
 expunge_on_quit = "no"      # no | ask | yes: only mail marked deleted in this session, never Trash
 empty_trash_on_quit = "no"  # no | ask | yes: remove everything in Trash at quit
 confirm_count = 20          # to remove more than this for good, you type the count

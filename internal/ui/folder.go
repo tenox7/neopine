@@ -23,8 +23,10 @@ type Folder struct {
 	gen     int // bumps on reopen; drops stale envelope replies
 	sortBy  string
 	reverse bool
-	sorted  bool              // sortBy needs every envelope and they are all here
-	removed map[mail.UID]bool // taken out of the view before the server confirmed
+	sorted  bool // sortBy needs every envelope and they are all here
+	// hidden: taken out of the view while their move waits or runs. The
+	// server still has them, so a reload must not show them again.
+	hidden map[mail.UID]bool
 }
 
 // NewFolder makes the model of a freshly opened folder.
@@ -117,7 +119,7 @@ func (f *Folder) AddEnvelopes(envs []*mail.Envelope, asked []mail.UID) {
 		}
 		f.envs[e.UID] = e
 	}
-	if f.needsAll() && !f.sorted && len(f.envs) == len(f.order) {
+	if f.needsAll() && !f.sorted && f.haveAll() {
 		uid := f.UIDAt(f.cur)
 		f.resort()
 		f.cur = max(0, f.indexOf(uid))
@@ -126,9 +128,19 @@ func (f *Folder) AddEnvelopes(envs []*mail.Envelope, asked []mail.UID) {
 
 func (f *Folder) needsAll() bool { return f.sortBy != "" && f.sortBy != "arrival" }
 
+// haveAll tells whether the envelope of every shown message is loaded.
+func (f *Folder) haveAll() bool {
+	for _, u := range f.order {
+		if f.envs[u] == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // Reload merges a fresh folder state (after new mail, expunge or a check)
-// and keeps the cursor on the same message. It returns how many messages
-// are new.
+// and keeps the cursor on the same message. Hidden messages stay hidden.
+// It returns how many messages are new.
 func (f *Folder) Reload(st *mail.FolderState) int {
 	curUID := f.UIDAt(f.cur)
 	old := map[mail.UID]bool{}
@@ -136,19 +148,27 @@ func (f *Folder) Reload(st *mail.FolderState) int {
 		old[u] = true
 	}
 	if st.UIDValidity != f.state.UIDValidity {
+		// The UIDs name other messages now.
 		f.envs = map[mail.UID]*mail.Envelope{}
 		f.gen++
 		old = map[mail.UID]bool{}
+		f.hidden = nil
+		f.flags = map[mail.UID]mail.Flags{}
+		f.marked = map[mail.UID]bool{}
 	}
 	added := 0
 	keep := map[mail.UID]bool{}
 	for _, u := range st.UIDs {
 		keep[u] = true
-		if !old[u] && !f.removed[u] {
+		if !old[u] {
 			added++
 		}
 	}
-	f.removed = nil
+	for u := range f.hidden {
+		if !keep[u] {
+			delete(f.hidden, u) // gone on the server
+		}
+	}
 	for u := range f.envs {
 		if !keep[u] {
 			delete(f.envs, u)
@@ -186,9 +206,14 @@ func (f *Folder) indexOf(uid mail.UID) int {
 
 // resort recomputes the display order.
 func (f *Folder) resort() {
-	f.order = append(f.order[:0:0], f.state.UIDs...)
+	f.order = make([]mail.UID, 0, len(f.state.UIDs))
+	for _, u := range f.state.UIDs {
+		if !f.hidden[u] {
+			f.order = append(f.order, u)
+		}
+	}
 	f.sorted = false
-	if f.needsAll() && len(f.envs) >= len(f.order) {
+	if f.needsAll() && f.haveAll() {
 		key := func(e *mail.Envelope) string {
 			switch f.sortBy {
 			case "subject":
@@ -322,28 +347,85 @@ func (f *Folder) NextUnseen(i int) int {
 	return -1
 }
 
-// Remove takes messages out of the view at once, after a move or an
-// expunge. The next reload shows them again if the server still has them.
-func (f *Folder) Remove(uids []mail.UID) {
+// Hide takes messages out of the view at once: their move waits or runs.
+// The server still has them. The cursor goes to the next message shown.
+func (f *Folder) Hide(uids []mail.UID) {
 	if len(uids) == 0 {
 		return
 	}
+	if f.hidden == nil {
+		f.hidden = map[mail.UID]bool{}
+	}
+	for _, u := range uids {
+		f.hidden[u] = true
+		delete(f.marked, u)
+	}
+	// The cursor: the first message from it on that stays, else the last.
+	next := mail.UID(0)
+	for i := max(0, f.cur); i < len(f.order); i++ {
+		if !f.hidden[f.order[i]] {
+			next = f.order[i]
+			break
+		}
+	}
+	f.resort()
+	f.cur = max(0, len(f.order)-1)
+	if i := f.indexOf(next); next != 0 && i >= 0 {
+		f.cur = i
+	}
+}
+
+// Unhide shows hidden messages again (an undo, or their move failed) and
+// returns how many. With focus the cursor goes to the first of them.
+func (f *Folder) Unhide(uids []mail.UID, focus bool) int {
+	cur, n := f.UIDAt(f.cur), 0
+	back := map[mail.UID]bool{}
+	for _, u := range uids {
+		if f.hidden[u] {
+			delete(f.hidden, u)
+			back[u] = true
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	f.resort()
+	f.cur = min(max(0, f.cur), max(0, len(f.order)-1))
+	if i := f.indexOf(cur); i >= 0 {
+		f.cur = i
+	}
+	if focus {
+		for i, u := range f.order {
+			if back[u] {
+				f.cur = i
+				break
+			}
+		}
+	}
+	return n
+}
+
+// Gone forgets hidden messages whose move is done. The next reload shows
+// them again if the server still has them.
+func (f *Folder) Gone(uids []mail.UID) {
 	drop := map[mail.UID]bool{}
 	for _, u := range uids {
-		drop[u] = true
+		if f.hidden[u] {
+			drop[u] = true
+		}
 	}
-	if f.removed == nil {
-		f.removed = map[mail.UID]bool{}
+	if len(drop) == 0 {
+		return
 	}
-	pos := f.cur
+	cur := f.UIDAt(f.cur)
 	st := *f.state
 	st.UIDs = nil
 	for _, u := range f.state.UIDs {
 		if drop[u] {
-			f.removed[u] = true
+			delete(f.hidden, u)
 			delete(f.envs, u)
 			delete(f.flags, u)
-			delete(f.marked, u)
 			delete(f.pending, u)
 			continue
 		}
@@ -351,7 +433,10 @@ func (f *Folder) Remove(uids []mail.UID) {
 	}
 	f.state = &st
 	f.resort()
-	f.cur = min(pos, max(0, len(f.order)-1))
+	f.cur = min(max(0, f.cur), max(0, len(f.order)-1))
+	if i := f.indexOf(cur); i >= 0 {
+		f.cur = i
+	}
 }
 
 // Deleted returns the messages flagged \Deleted, in display order.

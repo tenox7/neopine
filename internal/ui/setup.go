@@ -248,6 +248,20 @@ var options = []option{
 	{name: "delete-model", desc: "what D does: trash (move to Trash), mark (Pine), remove (for good); accounts can override", choices: config.DeleteModels,
 		get: func(c *config.Config) string { return c.General.DeleteModel },
 		set: func(c *config.Config, v string) error { c.General.DeleteModel = v; return nil }},
+	{name: "undo-seconds", desc: "seconds U can undo D and S (the mail moves after them); 0 = no wait, no undo",
+		get: func(c *config.Config) string { return strconv.Itoa(c.UndoWait()) },
+		set: func(c *config.Config, v string) error {
+			if strings.TrimSpace(v) == "" { // D: the default
+				c.General.UndoSeconds = nil
+				return nil
+			}
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || n < 0 || n > 3600 {
+				return fmt.Errorf("want seconds from 0 (off) to 3600")
+			}
+			c.General.UndoSeconds = &n
+			return nil
+		}},
 	{name: "expunge-on-quit", desc: "at quit, remove for good what you marked deleted in this session (never Trash): no, ask or yes", choices: []string{"no", "ask", "yes"},
 		get: func(c *config.Config) string { return c.General.ExpungeOnQuit },
 		set: func(c *config.Config, v string) error { c.General.ExpungeOnQuit = v; return nil }},

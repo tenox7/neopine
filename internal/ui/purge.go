@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/tenox7/neopine/internal/msg"
@@ -33,10 +34,11 @@ type purgeJob struct {
 	acct   *Account
 	folder string
 	uids   []mail.UID
-	all    bool // the store can only expunge every \Deleted message: copy and remove them all
-	flag   bool // flag \Deleted first (remove model, Gmail, empty Trash)
-	delete bool // delete the folder after the copy (uids: all its messages)
-	whole  bool // uids is the whole folder: a plain EXPUNGE is fine (empty Trash)
+	uv     uint32 // UIDVALIDITY of folder when uids were chosen (0 = not known): the question can stay open long
+	all    bool   // the store can only expunge every \Deleted message: copy and remove them all
+	flag   bool   // flag \Deleted first (remove model, Gmail, empty Trash)
+	delete bool   // delete the folder after the copy (uids: all its messages)
+	whole  bool   // uids is the whole folder: a plain EXPUNGE is fine (empty Trash)
 	why    string
 	quit   bool // part of quitting: errors go to stderr after exit
 }
@@ -158,6 +160,7 @@ func runPurge(j purgeJob, keep bool, progress func(string)) purgeResult {
 	}
 	ctx, cancel := ctxT()
 	defer cancel()
+	ctx = mail.WithUIDValidity(ctx, j.uv)
 	var err error
 	switch {
 	case j.delete:
@@ -206,6 +209,7 @@ func expungeAllFirst(j purgeJob, st mail.Store, uids []mail.UID) (purgeResult, b
 	}
 	ctx, cancel := ctxT()
 	defer cancel()
+	ctx = mail.WithUIDValidity(ctx, j.uv)
 	only, err := ec.ExpungeAllOnly(ctx)
 	if err == nil && only && j.flag {
 		err = st.SetFlags(ctx, j.folder, uids, []mail.Flag{mail.FlagDeleted}, true)
@@ -556,6 +560,8 @@ func (ac *Account) isGmail() bool {
 // quits: expunge_on_quit, then empty_trash_on_quit for each account.
 func (a *App) quitSteps(doQuit func(a *App) tea.Cmd) tea.Cmd {
 	a.quitQueue = nil
+	// First the moves that wait (D to Trash, S): quitting does them.
+	a.quitQueue = append(a.quitQueue, func(a *App) tea.Cmd { return a.quitMoves() })
 	if mode := a.cfg.General.ExpungeOnQuit; mode == "ask" || mode == "yes" {
 		a.quitQueue = append(a.quitQueue, func(a *App) tea.Cmd { return a.quitExpunge(mode) })
 	}
@@ -676,32 +682,10 @@ func (a *App) moveToLocal(f *Folder, uids []mail.UID, dest string) tea.Cmd {
 	if la == f.acct {
 		return a.moveMsgs(f, uids, dest, "Trash")
 	}
-	ac, src := f.acct, f.name
-	f.Remove(uids)
-	return func() tea.Msg {
-		err := copyToLocal(ac, src, uids, la, dest)
-		if err != nil {
-			return opDoneMsg{err: fmt.Errorf("move to local %q failed, nothing deleted: %w", dest, err), reload: true}
-		}
-		ctx, cancel := ctxT()
-		defer cancel()
-		if err := ac.Store.SetFlags(ctx, src, uids, []mail.Flag{mail.FlagDeleted}, true); err != nil {
-			return opDoneMsg{err: fmt.Errorf("copied to local %q, but not removed here: %w", dest, err), reload: true}
-		}
-		err = ac.Store.Expunge(ctx, src, uids)
-		if errors.Is(err, mail.ErrExpungeAll) {
-			return opDoneMsg{text: fmt.Sprintf("%s copied to local %q. The server cannot remove only them, so they stay marked deleted here", capital(count(len(uids))), dest), reload: true}
-		}
-		if err != nil {
-			return opDoneMsg{err: fmt.Errorf("copied to local %q, but not removed here: %w", dest, err), reload: true}
-		}
-		return opDoneMsg{text: fmt.Sprintf("%s moved to local %q", capital(count(len(uids))), dest), reload: true}
-	}
+	return a.queueMove(f, &move{uids: uids, dest: dest, local: la, label: fmt.Sprintf("local %q", dest), key: "D"})
 }
 
-func copyToLocal(ac *Account, src string, uids []mail.UID, la *Account, dest string) error {
-	ctx, cancel := ctxT()
-	defer cancel()
+func copyToLocal(ctx context.Context, ac *Account, src string, uids []mail.UID, la *Account, dest string) error {
 	if err := la.Store.Connect(ctx); err != nil {
 		return err
 	}

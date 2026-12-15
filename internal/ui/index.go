@@ -58,6 +58,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
 	}
+	nameUndo(a, keys)
 	return append(keys, userKeys(a, "index")...)
 }
 
@@ -114,6 +115,9 @@ func (s *IndexScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, b
 	case "d", "delete":
 		return a.deleteMsgs(f, f.Targets(), true), true
 	case "u":
+		if cmd, _, ok := a.undoKey(f, f.Targets()); ok {
+			return cmd, true
+		}
 		return a.setFlag(f.Targets(), mail.FlagDeleted, false, true), true
 	case "*":
 		uid := f.UIDAt(f.cur)

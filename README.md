@@ -10,7 +10,7 @@ A terminal email client that looks and works like Pine and Alpine, written in Go
 | Modes | `modern` (color, emoji, mouse), `alpine` (classic reverse video), `vt` (VT100/VT220, DEC line drawing, 7-bit) |
 | Mail | IMAP with IDLE, SMTP, sendmail, Maildir |
 | Local mail | as Pine: INBOX is `/var/mail/USER`, folders are the files in `~/mail`, in every format Pine knows: mbox, MMDF, MBX, MIX, MH, MX, Tenex, MTX, and maildir. Locks like Pine and the mail server |
-| Safe delete | D moves to Trash. Nothing is removed for good without a question. Also "mark" (Pine) or "remove" |
+| Safe delete | D moves to Trash, and U undoes it for 60 seconds. Nothing is removed for good without a question. Also "mark" (Pine) or "remove" |
 | Offline | IMAP mail is cached on disk: fast start, reading without a network |
 | Setup | a wizard or a full form. Give the email address: NeoPine finds the servers (autoconfig, Thunderbird ISP database, MX, SRV) and asks you to confirm the Sent, Drafts and Trash folders |
 | Sign in | Gmail and Microsoft 365 in the browser (OAuth2), or password kept in the system keychain |

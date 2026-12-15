@@ -193,7 +193,7 @@ func (s *Store) doSel(ctx context.Context, folder string, fresh bool, fn func(c 
 			return err
 		}
 		stop := context.AfterFunc(ctx, func() { c.Close() })
-		err = s.selectLocked(c, folder)
+		err = s.selectLocked(ctx, c, folder)
 		if err == nil {
 			err = fn(c)
 		}
@@ -213,8 +213,19 @@ func (s *Store) doSel(ctx context.Context, folder string, fresh bool, fn func(c 
 // its last Open (another program deleted it and made it again), the UIDs
 // of the caller name other messages: it fails with mail.ErrFolderChanged
 // until Open is called again.
-func (s *Store) selectLocked(c *imapclient.Client, folder string) error {
-	if folder == "" || folder == s.selected {
+//
+// A caller whose UIDs are older than the last Open (a move that waited)
+// gives their UIDVALIDITY in ctx (mail.WithUIDValidity): it must be the
+// one of the last Open and the one the server has now.
+func (s *Store) selectLocked(ctx context.Context, c *imapclient.Client, folder string) error {
+	if folder == "" {
+		return nil
+	}
+	asked := mail.UIDValidityOf(ctx)
+	if have, ok := s.uv[folder]; ok && asked != 0 && asked != have {
+		return fmt.Errorf("%s: %w", folder, mail.ErrFolderChanged)
+	}
+	if folder == s.selected {
 		return nil
 	}
 	s.selected = ""
@@ -223,6 +234,9 @@ func (s *Store) selectLocked(c *imapclient.Client, folder string) error {
 		return err
 	}
 	if want, ok := s.uv[folder]; ok && data.UIDValidity != want {
+		return fmt.Errorf("%s: %w", folder, mail.ErrFolderChanged)
+	}
+	if asked != 0 && data.UIDValidity != asked {
 		return fmt.Errorf("%s: %w", folder, mail.ErrFolderChanged)
 	}
 	s.selected = folder
