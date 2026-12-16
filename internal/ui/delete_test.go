@@ -164,6 +164,20 @@ func (ta *testApp) key(k string) {
 		code = tea.KeyTab
 	case "down":
 		code = tea.KeyDown
+	case "up":
+		code = tea.KeyUp
+	case "left":
+		code = tea.KeyLeft
+	case "right":
+		code = tea.KeyRight
+	case "space":
+		code = tea.KeySpace
+	case "pgup":
+		code = tea.KeyPgUp
+	case "pgdown":
+		code = tea.KeyPgDown
+	case "esc":
+		code = tea.KeyEscape
 	}
 	km := tea.KeyPressMsg{Code: code}
 	if len(k) == 1 {

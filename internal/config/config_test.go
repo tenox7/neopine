@@ -64,3 +64,46 @@ func TestPictureDefaults(t *testing.T) {
 		}
 	}
 }
+
+// TestThemeColors: the [theme] table keeps any color name, takes a
+// number without quotes, and comes back after a save.
+func TestThemeColors(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NEOPINE_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "config.toml")
+	text := "[theme]\ntitle_fg = \"red\"\ntitle_bg = 12\nquote1_fg = \"#ff8800\"\naccent = \"blue\"\nfuture_key = \"x\"\nwrong = true\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"title_fg": "red", "title_bg": "12", "quote1_fg": "#ff8800", "accent": "blue", "future_key": "x"}
+	if len(c.Theme) != len(want) {
+		t.Fatalf("theme: %v", c.Theme)
+	}
+	for k, v := range want {
+		if c.Theme[k] != v {
+			t.Errorf("%s = %q, want %q", k, c.Theme[k], v)
+		}
+	}
+	c.Theme["select_bg"] = "green"
+	delete(c.Theme, "accent")
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || again.Theme["select_bg"] != "green" || again.Theme["title_bg"] != "12" || again.Theme["accent"] != "" {
+		t.Fatalf("after a save: %v %v", again.Theme, err)
+	}
+	// No table, and a [theme] that is not a table.
+	os.WriteFile(path, []byte("[general]\nui = \"modern\"\n"), 0o600)
+	if c, err := Load(path); err != nil || len(c.Theme) != 0 {
+		t.Fatalf("no table: %v %v", c.Theme, err)
+	}
+	os.WriteFile(path, []byte("theme = \"dark\"\n"), 0o600)
+	if _, err := Load(path); err == nil {
+		t.Error("theme = \"dark\": no error")
+	}
+}

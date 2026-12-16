@@ -37,6 +37,20 @@ cache = true                # keep IMAP mail on disk: fast start, offline readin
 # editor = "vim"            # ^_ in the composer. Default: $VISUAL, $EDITOR
 # address_book = "~/.addressbook"   # Alpine format
 
+# Colors of the things on the screen, in the modern look. Easier: Setup, K (Kolor)
+# lists them with a sample and a color list. A thing has _fg (text) and _bg (behind it).
+# A color: a name (black red green yellow blue magenta cyan white gray bright-red ...
+# bright-white, default = the terminal's own), a number 0-255, or "#rrggbb".
+# [theme]
+# title_fg = "white"          # title bar; also title_info_fg (folder name at the right)
+# title_bg = "#3d59a1"
+# select_bg = "blue"          # selected line; select_fg
+# header_fg = "#005f87"       # header names in a message; header_value_fg
+# link_fg = "blue"
+# quote1_fg = "green"         # quoted text: quote1 to quote4
+# unseen_fg = "bright-white"  # index: unseen, normal, flagged, deleted, accent
+# Others: key, key_label, status, prompt, error, signature, section, rule, menu_key, menu_text, dim
+
 # Easier: S, A in NeoPine. Give the email address; NeoPine finds the servers and
 # asks you to confirm the Sent, Drafts and Trash folders.
 

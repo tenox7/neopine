@@ -227,7 +227,8 @@ const helpSetup = `HELP FOR SETUP
   A  Accounts     add (Gmail, Outlook, IMAP, Fastmail, iCloud, local
                   Unix mail, Maildir),
                   sign in with the browser, sign out, remove
-  K  Kolor        modern (colors and emoji), alpine (the classic
+  K  Kolor        the colors of each thing on the screen, and the look:
+                  modern (colors and emoji), alpine (the classic
                   reverse-video look), vt (real DEC terminals: ASCII and
                   DEC line drawing, no colors, 7-bit)
   S  Signature    edit ~/.signature
@@ -235,6 +236,42 @@ const helpSetup = `HELP FOR SETUP
                   and key-bound commands live there
 
 Options are saved at once in ~/.config/neopine/config.toml.`
+
+const helpKolor = `HELP FOR SETUP KOLOR
+
+The first line is the look: modern (colors and emoji), alpine (the
+classic reverse-video look) or vt (real DEC terminals).  Return or L
+changes it.
+
+Each other line is a thing on the screen, shown in its colors: the title
+bar, the key menu, the selected line, new mail in the index, header
+names, quoted text, links...
+
+  Return, C  change the selected line: the look, or the colors
+  D          give the line the colors of the look again
+  R          give all lines the colors of the look again (it asks)
+  L          the look: modern, alpine, vt, emoji on or off
+  E          back to Setup
+
+To change a line, choose its text color in the left list and its
+background in the right list (Tab goes from one list to the other,
+Return selects).  The sample at the top shows the result at once.
+
+  as the look has it        no color of your own
+  the terminal's own color  the color your terminal uses for text, or
+                            for its background
+  black ... bright-white    the 16 colors every color terminal has.
+                            The terminal decides how they look.
+  other                     a number from 0 to 255 (the terminal's 256
+                            colors), or #rrggbb (as #ff8800: red, green,
+                            blue in hex)
+
+The colors show in the modern look.  The alpine and vt looks have no
+colors: they use reverse video and bold, as a terminal of 1990.
+
+Changes are saved at once, in the [theme] table of config.toml:
+title_fg, title_bg, select_bg, quote1_fg...  You can edit them there
+too (Setup, F).`
 
 const helpAccounts = `HELP FOR ACCOUNTS
 

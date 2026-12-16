@@ -27,7 +27,7 @@ type SetupScreen struct {
 var setupItems = []menuItem{
 	{"C", "Config", "General options: name, editor, check interval, HTML, quit"},
 	{"A", "Accounts", "Add, change, sign in to or remove mail accounts"},
-	{"K", "Kolor", "Look: modern (colors, emoji), alpine (classic), vt (DEC terminals)"},
+	{"K", "Kolor", "Colors of the screen, and the look: modern, alpine (classic), vt"},
 	{"S", "Signature", "Edit the signature added to new messages"},
 	{"F", "Config file", "Edit config.toml in your editor (filters, hooks, key commands)"},
 	{"E", "Exit Setup", "Back to the main menu"},
@@ -67,7 +67,7 @@ func (s *SetupScreen) run(a *App, k string) tea.Cmd {
 	case "a":
 		a.Push(newAccountsScreen())
 	case "k":
-		return chooseTheme(a)
+		a.Push(newKolorScreen())
 	case "s":
 		path := a.cfg.General.SignatureFile
 		if path == "" {

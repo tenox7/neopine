@@ -9,6 +9,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -83,21 +84,32 @@ type General struct {
 	Debug         string `toml:"debug_log"`      // file for protocol debug logs
 }
 
-// ThemeOverride lets the user recolor the selected theme. Values are hex
-// colors ("#ff8800") or ANSI numbers ("12").
-type ThemeOverride struct {
-	TitleFG  string `toml:"title_fg"`
-	TitleBG  string `toml:"title_bg"`
-	KeyFG    string `toml:"key_fg"`
-	KeyBG    string `toml:"key_bg"`
-	SelectFG string `toml:"select_fg"`
-	SelectBG string `toml:"select_bg"`
-	StatusFG string `toml:"status_fg"`
-	StatusBG string `toml:"status_bg"`
-	Accent   string `toml:"accent"`
-	Quote    string `toml:"quote"`
-	Header   string `toml:"header"`
-	Link     string `toml:"link"`
+// ThemeOverride is the [theme] table: the colors the user chose for the
+// things on the screen (the modern look). A key is a thing and "_fg" (the
+// text) or "_bg" (behind it): title_fg, select_bg, quote1_fg... The Kolor
+// screen of Setup lists them and writes them. A value is a color name
+// (red, bright-blue, default), a number of the terminal's 256 colors, or
+// "#rrggbb".
+type ThemeOverride map[string]string
+
+// UnmarshalTOML takes a color written as a number without quotes
+// (title_fg = 12) too. A value that is no text and no number is left out.
+func (t *ThemeOverride) UnmarshalTOML(v any) error {
+	table, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Errorf("[theme] must be a table of colors, as title_fg = \"red\"")
+	}
+	out := ThemeOverride{}
+	for k, val := range table {
+		switch x := val.(type) {
+		case string:
+			out[k] = x
+		case int64:
+			out[k] = strconv.FormatInt(x, 10)
+		}
+	}
+	*t = out
+	return nil
 }
 
 // Account is one mail account: a store and a transport.
