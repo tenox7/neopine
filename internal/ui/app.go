@@ -94,6 +94,9 @@ type App struct {
 	reloadSeq int                  // counts folder opens
 	reloadMin int                  // reloads older than this may show moved mail: dropped
 
+	// The backup that runs, or the last one of this session: backup.go.
+	backup *backupJob
+
 	// Pictures in the message text: images.go.
 	webimg       *webimage.Client // gets web pictures; nil = no web access (tests)
 	imgSem       chan struct{}    // at most 4 pictures load at a time
@@ -332,6 +335,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		}
 	case imagesSentMsg:
 		first = a.imagesSent(m)
+	case backupEventMsg:
+		a.backupEvent(m)
+		return nil
+	case backupDoneMsg:
+		a.backupDone(m)
+		return nil
 	}
 	switch m := m.(type) {
 	case tea.WindowSizeMsg:
@@ -506,6 +515,11 @@ func (a *App) WaitClosed(d time.Duration) []string {
 func (a *App) quit() tea.Cmd {
 	doQuit := func(a *App) tea.Cmd {
 		a.quitting = true
+		if a.backup != nil && a.backup.running {
+			// main waits for it to end (StopBackup). The backup is
+			// whole up to here; the next one goes on.
+			a.backup.cancel()
+		}
 		for _, ac := range a.accounts {
 			if ac.watches != nil {
 				ac.stopWatches()

@@ -49,14 +49,25 @@ func main() {
 	noProbe := flag.Bool("noprobe", false, "do not query the terminal (sixel, VT model)")
 	debug := flag.String("debug", "", "write a protocol debug log to this file")
 	version := flag.Bool("version", false, "print the version")
+	doBackup := flag.Bool("backup", false, "copy all mail into files, as \"neopine backup\" (neopine backup -h tells more)")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "NeoPine %s - mail in the style of Pine\n\nusage: neopine [options] [address|mailto:...]\n\n", ui.Version)
+		fmt.Fprintf(os.Stderr, "NeoPine %s - mail in the style of Pine\n\nusage: neopine [options] [address|mailto:...]\n       neopine backup [options] [folder]\n\n", ui.Version)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	if *version {
 		fmt.Println("NeoPine", ui.Version)
 		return
+	}
+	if *doBackup || flag.Arg(0) == "backup" {
+		args := flag.Args()
+		if flag.Arg(0) == "backup" {
+			args = args[1:]
+		}
+		ctx, stop := backupContext()
+		code := runBackup(ctx, args, backupDefaults{cfgPath: *cfgPath, debug: *debug, demo: *demo}, os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
 	}
 	if *ascii {
 		*charset = "ascii"
@@ -174,6 +185,10 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 	signal.Stop(hup)
 	if vt != nil {
 		os.Stdout.WriteString(vt.Reset() + "\x1b[H\x1b[2J")
+	}
+	// A backup that still runs stops after the message it writes now.
+	for _, msg := range app.StopBackup(10 * time.Second) {
+		fmt.Fprintln(os.Stderr, "neopine:", msg)
 	}
 	// Pictures NeoPine gave to the terminal (kitty) are freed there.
 	os.Stdout.WriteString(app.ImageCleanup())

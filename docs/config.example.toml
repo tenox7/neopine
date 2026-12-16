@@ -29,6 +29,11 @@ keep_removed = true         # before mail is removed for good, keep a copy (~/.l
 keep_removed_days = 30      # -1 = for ever
 keyring = true              # keep typed passwords in the system keychain
 cache = true                # keep IMAP mail on disk: fast start, offline reading
+# Backup: B in the main menu, or "neopine backup" (cron). All mail of all accounts
+# goes into files. The next run adds only new mail. Nothing is removed from a backup.
+# backup_dir = "~/mail-backup"   # default: NeoPine's data folder (~/.local/share/neopine/backup)
+# backup_format = "eml"          # eml (one file for each message) | maildir | mbox | mmdf | mbx | mtx | tenex | mh | mx | mix
+                                 # A backup keeps the format it was made with.
 # editor = "vim"            # ^_ in the composer. Default: $VISUAL, $EDITOR
 # address_book = "~/.addressbook"   # Alpine format
 

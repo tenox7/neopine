@@ -1,0 +1,4 @@
+go test fuzz v1
+string("0.eml\x80")
+string("\x80")
+byte('\a')

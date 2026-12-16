@@ -126,6 +126,10 @@ func (m *monkeyRun) start(general string) {
 	}
 	cfg := m.ta.a.cfg
 	old := m.ta
+	// A backup of the App that quit ends before the next App starts, as
+	// in main.
+	old.a.StopBackup(20 * time.Second)
+	m.t.Cleanup(func() { m.ta.a.StopBackup(20 * time.Second) })
 	a := New(Options{Config: cfg, Caps: old.a.caps, Mode: "modern", Creds: old.a.creds, Plugins: old.a.plugins, Book: old.a.book})
 	a.purgeSync, a.noTimers = true, true
 	a.webimg = nil // no test asks the web for pictures

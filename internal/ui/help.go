@@ -37,6 +37,7 @@ letter, with the arrow keys and Return, or with the mouse.
   I  MESSAGE INDEX    the messages in the current folder
   L  FOLDER LIST      every folder of every account
   A  ADDRESS BOOK     nicknames for addresses
+  B  BACKUP           copy all mail into files
   S  SETUP            options, accounts, colors, signature
   Q  QUIT             leave NeoPine
   G  GOTO FOLDER      open a folder by name (Tab completes)
@@ -44,6 +45,47 @@ letter, with the arrow keys and Return, or with the mouse.
 NeoPine opens the INBOX of the first account when it starts; the title bar
 shows the open folder.  The lines below the menu show each account and
 whether it is connected.`
+
+const helpBackup = `HELP FOR BACKUP
+
+BACKUP copies all mail of all accounts into files on this computer.
+
+  B  BACKUP    get the mail the backup does not have yet
+  A  READ ALL  read every message again and add what the backup lacks
+  V  VERIFY    read every copy in the backup and compare it (no network)
+  D  FOLDER    where the backup is (backup_dir)
+  F  FORMAT    the format of a new backup (backup_format)
+  ^C STOP      stop the backup that runs; the next one goes on from there
+
+You can leave this screen while a backup runs.
+
+What a backup is:
+
+  - One directory for each account, one mailbox for each folder.
+  - The first run copies all mail.  The next runs copy only new mail.
+  - A backup only grows.  Mail you delete or move later stays in it.
+    A folder you rename is a new folder for the backup.
+  - Nothing is changed on the server: the backup only reads.
+  - A run that stops (^C, quit, a lost connection) loses nothing.  Start
+    it again and it goes on.
+  - There is no restore.  The copies are plain mail files: open them with
+    a mail program, or add the folder as a local account.
+
+Formats (a backup keeps the format it was made with):
+
+  eml      one .eml file for each message, every byte kept.  Any mail
+           program opens them.  The file names tell the date and the
+           subject.  The default.
+  maildir  one file for each message, every byte kept: mutt, Dovecot.
+  mbox     one file for each folder: Pine, Thunderbird, Apple Mail.
+           Line ends become LF, and a line that starts with "From " gets
+           a ">".  A program that copies files (Time Machine) copies the
+           whole file again after each new message.
+  mmdf, mbx, mtx, tenex, mh, mx, mix
+           Pine's other formats.
+
+From the command line (for cron):  neopine backup [options] [folder]
+"neopine backup -h" lists the options.`
 
 const helpIndex = `HELP FOR THE MESSAGE INDEX
 

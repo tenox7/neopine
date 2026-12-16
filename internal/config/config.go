@@ -70,7 +70,13 @@ type General struct {
 	// ImageZoom: the size of the pictures in the message text, in
 	// percent. 100 (default): one pixel of the picture is one pixel of
 	// the screen. The [ and ] keys change it while NeoPine runs.
-	ImageZoom     int    `toml:"image_zoom"`
+	ImageZoom int `toml:"image_zoom"`
+	// BackupDir: where B (main menu) and "neopine backup" put the copies
+	// of all mail; default DataDir()/backup. BackupFormat: eml (default)
+	// or a mailbox format (maildir, mbox, ...). A backup keeps the format
+	// it was made with.
+	BackupDir     string `toml:"backup_dir"`
+	BackupFormat  string `toml:"backup_format"`
 	DateFormat    string `toml:"date_format"`    // index date format, Go layout
 	SortOrder     string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
 	InitialScreen string `toml:"initial_screen"` // main | index | folders

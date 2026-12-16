@@ -85,6 +85,8 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	a.noTimers = wait > time.Second
 	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}
 	t.Cleanup(func() {
+		// A backup that still runs writes into the test's folder.
+		a.StopBackup(20 * time.Second)
 		if ta.ac.Store != nil {
 			ta.ac.Store.Close()
 		}

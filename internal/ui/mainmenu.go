@@ -19,6 +19,7 @@ var mainItems = []menuItem{
 	{"I", "MESSAGE INDEX", "View messages in current folder"},
 	{"L", "FOLDER LIST", "Select a folder to view"},
 	{"A", "ADDRESS BOOK", "Update address book"},
+	{"B", "BACKUP", "Copy all mail into files"},
 	{"S", "SETUP", "Configure NeoPine options and accounts"},
 	{"Q", "QUIT", "Leave the NeoPine program"},
 }
@@ -53,7 +54,7 @@ func folderInfo(a *App) string {
 }
 
 func (s *MainMenu) Keys(a *App) []Key {
-	short := map[string]string{"?": "Help", "C": "Compose", "I": "Index", "L": "Folders", "A": "AddrBook", "S": "Setup", "Q": "Quit"}
+	short := map[string]string{"?": "Help", "C": "Compose", "I": "Index", "L": "Folders", "A": "AddrBook", "B": "Backup", "S": "Setup", "Q": "Quit"}
 	return []Key{
 		K("?", "Help"), {Label: ">", Name: "[" + short[mainItems[s.sel].key] + "]", Bind: "enter"},
 		K("P", "PrevCmd"), K("N", "NextCmd"),
@@ -68,7 +69,9 @@ func (s *MainMenu) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool
 	case "down", "n", "ctrl+n", "j", "tab":
 		s.sel = (s.sel + 1) % len(mainItems)
 	case "enter", ">", "right", ".":
-		return a.globalKey(strings.ToLower(mainItems[s.sel].key)), true
+		return s.choose(a, s.sel), true
+	case "b":
+		a.Push(newBackupScreen(a))
 	case "g":
 		return a.gotoFolder(), true
 	case "<", ",", "esc":
@@ -77,6 +80,16 @@ func (s *MainMenu) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool
 		return nil, false
 	}
 	return nil, true
+}
+
+// choose runs menu item i. BACKUP is a command of this screen only: B is
+// Bounce in the index and in the message text, as in Pine.
+func (s *MainMenu) choose(a *App, i int) tea.Cmd {
+	if mainItems[i].key == "B" {
+		a.Push(newBackupScreen(a))
+		return nil
+	}
+	return a.globalKey(strings.ToLower(mainItems[i].key))
 }
 
 func (s *MainMenu) Mouse(a *App, ev MouseEvent) tea.Cmd {
@@ -88,7 +101,7 @@ func (s *MainMenu) Mouse(a *App, ev MouseEvent) tea.Cmd {
 		s.sel = min(len(mainItems)-1, s.sel+1)
 	case ok && ev.Kind == MouseClick && s.sel == i, ok && ev.Kind == MouseDouble:
 		s.sel = i
-		return a.globalKey(strings.ToLower(mainItems[i].key))
+		return s.choose(a, i)
 	case ok:
 		s.sel = i
 	}

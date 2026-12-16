@@ -224,8 +224,9 @@ func seedEmpty(s *Server) bool {
 }
 
 // liveTest runs TestLive (internal/backend/imap), TestLiveDelete
-// (internal/ui: delete, expunge and quit in the real App) and TestLiveUndo
-// (internal/ui: moves that wait, undo) against the
+// (internal/ui: delete, expunge and quit in the real App), TestLiveUndo
+// (internal/ui: moves that wait, undo) and TestLiveBackup (internal/backup:
+// backup, also through a connection that breaks) against the
 // server, as to_user. The test needs Sent, Drafts and Trash: they are made first.
 func liveTest(s *Server) bool {
 	c, err := dialIMAP(s)
@@ -246,7 +247,7 @@ func liveTest(s *Server) bool {
 		env = append(env, "NEOPINE_TEST_NO_WATCH=1")
 	}
 	ok := true
-	for _, t := range []struct{ name, pkg string }{{"TestLive", "./internal/backend/imap/"}, {"TestLiveDelete", "./internal/ui/"}, {"TestLiveUndo", "./internal/ui/"}} {
+	for _, t := range []struct{ name, pkg string }{{"TestLive", "./internal/backend/imap/"}, {"TestLiveDelete", "./internal/ui/"}, {"TestLiveUndo", "./internal/ui/"}, {"TestLiveBackup", "./internal/backup/"}} {
 		cmd := exec.Command("go", "test", "-count=1", "-run", "^"+t.name+"$", "-v", t.pkg)
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()

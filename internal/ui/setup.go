@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/tenox7/neopine/internal/backup"
 	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/msg"
 	"github.com/tenox7/neopine/internal/term"
@@ -317,6 +318,19 @@ var options = []option{
 	{name: "save-dir", desc: "where attachments are saved (default ~/Downloads)",
 		get: func(c *config.Config) string { return c.General.SaveDir },
 		set: func(c *config.Config, v string) error { c.General.SaveDir = v; return nil }},
+	{name: "backup-dir", desc: "where BACKUP (main menu, B) and \"neopine backup\" put the copies of all mail (default: NeoPine's data folder)",
+		get: func(c *config.Config) string { return c.General.BackupDir },
+		set: func(c *config.Config, v string) error { c.General.BackupDir = strings.TrimSpace(v); return nil }},
+	{name: "backup-format", desc: "format of a new backup: eml (one file for each message, the default), maildir, mbox, mmdf, mbx, mtx, tenex, mh, mx, mix; a backup keeps its format",
+		get: func(c *config.Config) string { return c.General.BackupFormat },
+		set: func(c *config.Config, v string) error {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v != "" && !slices.Contains(backup.Formats(), v) {
+				return fmt.Errorf("want one of: %s", strings.Join(backup.Formats(), ", "))
+			}
+			c.General.BackupFormat = v
+			return nil
+		}},
 	{name: "address-book", desc: "Pine-format address book (default ~/.addressbook)",
 		get: func(c *config.Config) string { return c.General.AddressBook },
 		set: func(c *config.Config, v string) error { c.General.AddressBook = v; return nil }},
