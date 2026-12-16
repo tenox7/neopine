@@ -34,6 +34,22 @@ type Format interface {
 	Open(path string, opt Options) (Mailbox, error)
 }
 
+// Normalizer is an optional Format interface, for a format that does not
+// keep every byte of a message: it changes line ends, or takes header
+// lines of its own out. Normalize returns the message as Read gives it
+// back after Append. A format without it gives back the bytes it got.
+type Normalizer interface {
+	Normalize(raw []byte) []byte
+}
+
+// Normalize returns raw as a mailbox of format f gives it back.
+func Normalize(f Format, raw []byte) []byte {
+	if n, ok := f.(Normalizer); ok {
+		return n.Normalize(raw)
+	}
+	return raw
+}
+
 // Options are given to Format.Open.
 type Options struct {
 	// TempDir is a folder of NeoPine's own. A format that rewrites a

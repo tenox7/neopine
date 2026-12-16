@@ -929,6 +929,18 @@ func encode(raw []byte, flags mail.Flags, date time.Time, mmdf bool) []byte {
 	return out.Bytes()
 }
 
+// Normalize returns raw as Read gives it back after Append: what encode
+// writes, read as a message of the file is read.
+func (f format) Normalize(raw []byte) []byte {
+	enc := encode(raw, nil, time.Unix(0, 0).UTC(), f.mmdf)
+	found, err := parse(bytes.NewReader(enc), 0, int64(len(enc)), f.mmdf)
+	if err != nil || len(found) == 0 {
+		return raw
+	}
+	m := found[0]
+	return append(cleanHeader(enc[m.hdr:m.body], internal), enc[m.body:m.end]...)
+}
+
 // cutBlank takes the blank line (LF or CR LF) off the end of a header.
 func cutBlank(h []byte) []byte {
 	switch {

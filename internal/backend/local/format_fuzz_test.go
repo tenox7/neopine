@@ -204,6 +204,10 @@ func FuzzFormatAppend(f *testing.F) {
 			t.Fatalf("%s: append: %v", format, err)
 		}
 		want := [][]byte{expectText(format, first), expectText(format, raw)}
+		// Normalize (used by the backup) says the same as the model.
+		if got := local.Normalize(local.Lookup(format), raw); !bytes.Equal(got, want[1]) {
+			t.Fatalf("%s: Normalize:\n got %q\nwant %q", format, got, want[1])
+		}
 		check := func(what string, mb local.Mailbox, want [][]byte) []boxMsg {
 			t.Helper()
 			got := readBox(t, mb)

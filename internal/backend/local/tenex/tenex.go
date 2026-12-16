@@ -71,6 +71,22 @@ func (f format) Create(path string) error {
 
 func (f format) Delete(path string) error { return os.Remove(path) }
 
+// normalize is the text the format keeps of a message: every line ends
+// in eol (Tenex LF, MTX CR LF), and no message is empty.
+func normalize(raw []byte, eol string) []byte {
+	text := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	if eol == "\r\n" {
+		text = bytes.ReplaceAll(text, []byte("\n"), []byte("\r\n"))
+	}
+	if len(text) == 0 {
+		text = []byte(eol)
+	}
+	return text
+}
+
+// Normalize returns raw as Read gives it back after Append.
+func (f format) Normalize(raw []byte) []byte { return normalize(raw, f.eol()) }
+
 func (f format) Open(path string, opt local.Options) (local.Mailbox, error) {
 	b := &Box{path: path, eol: f.eol(), opt: opt, next: 1, byUID: map[mail.UID]*rec{}}
 	if err := b.openFile(); err != nil && !(opt.Missing && errors.Is(err, fs.ErrNotExist)) {
@@ -622,13 +638,7 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 		// read as part of it, and the new message would not show.
 		return fmt.Errorf("%s: the last message runs past the end of the file (damaged at byte %d); NeoPine adds no mail to it", b.path, b.end)
 	}
-	text := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	if b.eol == "\r\n" {
-		text = bytes.ReplaceAll(text, []byte("\n"), []byte("\r\n"))
-	}
-	if len(text) == 0 {
-		text = []byte(b.eol)
-	}
+	text := normalize(raw, b.eol)
 	date = local.CleanDate(date)
 	line := fmt.Sprintf("%s,%d;%010o%02o%s", local.FormatDate(date), len(text), 0, local.SysFlags(flags), b.eol)
 	data := append([]byte(line), text...)

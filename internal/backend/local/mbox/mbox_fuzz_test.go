@@ -295,6 +295,10 @@ func FuzzMboxAppend(f *testing.F) {
 			t.Fatal(err)
 		}
 		want := []fmsg{{raw: expectMbox(first, mmdf)}, {raw: expectMbox(raw, mmdf)}}
+		// Normalize (used by the backup) says the same as the model.
+		if got := (format{name: "x", mmdf: mmdf}).Normalize(raw); !bytes.Equal(got, want[1].raw) {
+			t.Fatalf("Normalize:\n got %q\nwant %q", got, want[1].raw)
+		}
 		check := func(what string, b *Box, want []fmsg) []fmsg {
 			t.Helper()
 			got := readAll(t, b)

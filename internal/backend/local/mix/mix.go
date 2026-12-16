@@ -90,6 +90,9 @@ func writeNew(path, data string) error {
 // Delete removes the mailbox as mix_delete does: only when nobody has it
 // open (exclusive lock on .mixmeta), then every .mix file, then the
 // directory. A directory that still holds subfolders or other files stays.
+// Normalize returns raw as Read gives it back after Append.
+func (format) Normalize(raw []byte) []byte { return crlf(raw) }
+
 func (format) Delete(path string) error {
 	meta := filepath.Join(path, metaFile)
 	f, err := os.OpenFile(meta, os.O_RDWR, 0)

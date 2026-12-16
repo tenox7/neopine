@@ -80,6 +80,15 @@ func newHeader(validity, last uint32, keywords []string, tail []byte) []byte {
 
 func (format) Delete(path string) error { return os.Remove(path) }
 
+// normalize is the text MBX keeps of a message: every line ends in CR LF.
+func normalize(raw []byte) []byte {
+	text := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	return bytes.ReplaceAll(text, []byte("\n"), []byte("\r\n"))
+}
+
+// Normalize returns raw as Read gives it back after Append.
+func (format) Normalize(raw []byte) []byte { return normalize(raw) }
+
 func (format) Open(path string, opt local.Options) (local.Mailbox, error) {
 	b := &Box{path: path, opt: opt, next: 1, byUID: map[mail.UID]*rec{}}
 	if err := b.openFile(); err != nil {
@@ -573,8 +582,7 @@ func (b *Box) Append(raw []byte, flags mail.Flags, date time.Time) error {
 	if err != nil {
 		return err
 	}
-	text := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	text = bytes.ReplaceAll(text, []byte("\n"), []byte("\r\n"))
+	text := normalize(raw)
 	date = local.CleanDate(date)
 	line := fmt.Sprintf("%s,%d;%08x%04x-%08x\r\n", local.FormatDate(date), len(text), ub, local.SysFlags(fs), 0)
 	data := append([]byte(line), text...)
