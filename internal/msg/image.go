@@ -2,12 +2,14 @@ package msg
 
 import (
 	"math"
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
 )
 
-// Image is a picture in the HTML body: an <img> element.
+// Image is a picture in the body: an <img> element of an HTML body, or a
+// picture a plain text names in Markdown form (textImages).
 type Image struct {
 	Src  string // "https://...", "http://...", "cid:..." or "data:image/..."
 	Alt  string
@@ -19,6 +21,10 @@ type Image struct {
 	// Lead: the picture is the first thing of its line (as a product
 	// picture left of its text). It reads better before that line.
 	Lead bool
+	// Alone: the line of the text is nothing but pictures in Markdown
+	// form ("![](https://...)"). When the viewer has all of them, it
+	// shows them in place of that line.
+	Alone bool
 }
 
 // maxImages is the most pictures taken from one HTML body. Real mail has
@@ -57,7 +63,51 @@ func (p *Parsed) PartByCID(cid string) *Part {
 func (p *Parsed) ImagesToEnd() {
 	for i := range p.Images {
 		p.Images[i].Line, p.Images[i].TextLine, p.Images[i].Lead = math.MaxInt, math.MaxInt, false
+		p.Images[i].Alone = false
 	}
+}
+
+// mdImage is a picture in Markdown form with an address on the web:
+// ![alt text](https://host/picture.png "title"). Some senders make the
+// plain text part of a mail from its HTML part and write pictures so.
+var mdImage = regexp.MustCompile(`!\[([^\]\n]*)\]\(\s*<?([hH][tT][tT][pP][sS]?://[^\s<>()"]+)>?(?:\s+"[^"\n]*")?\s*\)`)
+
+// textImages finds the pictures a plain text names in Markdown form. A
+// quoted line (a reply) gives none: its pictures belong to an old mail.
+func textImages(text string) []Image {
+	if !strings.Contains(text, "![") {
+		return nil
+	}
+	var out []Image
+	for n, line := range strings.Split(text, "\n") {
+		if len(out) >= maxImages {
+			break
+		}
+		if !strings.Contains(line, "![") || QuoteDepth(line) > 0 {
+			continue
+		}
+		locs := mdImage.FindAllStringSubmatchIndex(line, maxImages-len(out))
+		if len(locs) == 0 {
+			continue
+		}
+		// What is on the line besides the pictures.
+		rest, last := "", 0
+		for _, l := range locs {
+			rest += line[last:l[0]]
+			last = l[1]
+		}
+		alone := strings.TrimSpace(rest+line[last:]) == ""
+		for i, l := range locs {
+			src := cleanLine(line[l[4]:l[5]])
+			colon := strings.Index(src, "://")
+			out = append(out, Image{
+				Src: strings.ToLower(src[:colon]) + src[colon:], Alt: strings.TrimSpace(cleanLine(line[l[2]:l[3]])),
+				Line: n, TextLine: n, Alone: alone,
+				Lead: i == 0 && strings.TrimSpace(line[:l[0]]) == "",
+			})
+		}
+	}
+	return out
 }
 
 // image takes an <img> element. The picture goes with the line that is

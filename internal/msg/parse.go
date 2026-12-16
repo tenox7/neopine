@@ -634,6 +634,7 @@ func (p *Parsed) chooseBody(opts Options) {
 	default:
 		p.Text = dropBreakTags(cleanText(normalizeText(string(p.Body.Body), p.Body.Params)))
 		p.Links = FindLinks(p.Text)
+		p.Images = textImages(p.Text)
 	}
 	if p.Body != nil && p.Body.Err != nil {
 		p.Note(errNote("part "+p.Body.ID, p.Body.Err))

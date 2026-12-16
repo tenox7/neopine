@@ -147,6 +147,8 @@ Pictures: the pictures of an HTML message show in the text: the real
           the mail.  Setup > Config: web-images = ask loads them only
           when you press Y, never loads none.  Y tries again the
           pictures that did not load.
+          A plain text message can name a picture on the web as
+          ![](https://...): it shows too, in place of that line.
 
 HTML-only messages are shown as text, with the links numbered at the
 end.  Choose prefer-html in Setup Config to see the HTML part of messages

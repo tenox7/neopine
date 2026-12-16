@@ -49,6 +49,17 @@ type linkSpan struct {
 	url    string
 }
 
+// standsForLine tells whether the pictures of a line are all of the line
+// (msg.Image.Alone) and all shown.
+func standsForLine(group []*vimage) bool {
+	for _, im := range group {
+		if !im.info.Alone || im.state != imgReady {
+			return false
+		}
+	}
+	return len(group) > 0
+}
+
 // ViewerScreen is Pine's MESSAGE TEXT screen.
 type ViewerScreen struct {
 	baseScreen
@@ -476,8 +487,9 @@ func (s *ViewerScreen) build(a *App, w int) {
 			at[n] = append(at[n], im)
 		}
 	}
-	pictures := func(n int, group []*vimage, gap bool) {
-		for i, l := range s.pictureLines(a, group, w) {
+	pictures := func(n int, group []*vimage, gap bool) int {
+		drawn := s.pictureLines(a, group, w)
+		for i, l := range drawn {
 			// A line of space between the text before and the pictures
 			// of the next line: it is a part of the pictures.
 			if last := len(s.lines) - 1; i == 0 && gap && last >= 0 && s.lines[last].src > 0 &&
@@ -487,11 +499,18 @@ func (s *ViewerScreen) build(a *App, w int) {
 			l.src = n + 1
 			s.lines = append(s.lines, l)
 		}
+		return len(drawn)
 	}
 	pictures(-1, at[-1], false)
 	for n, raw := range bodyLines {
 		if lead[n] {
-			pictures(n, at[n], true)
+			// A line of a plain text that is only pictures in Markdown
+			// form ("![](https://...)"): the pictures stand for it,
+			// once all of them are here. Until then, and for a picture
+			// that does not load, the line with its link stays.
+			if pictures(n, at[n], true) > 0 && standsForLine(at[n]) {
+				continue
+			}
 		}
 		plain := msg.StripStyle(raw)
 		if plain == "-- " || plain == "--" {

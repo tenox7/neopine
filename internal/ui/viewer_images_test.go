@@ -119,6 +119,13 @@ func pictureMail(web string, extra string) []byte {
 // pictureViewer opens the picture mail in the viewer.
 func pictureViewer(t *testing.T, general string, kitty bool, extra string) (*testApp, *ViewerScreen, *pictureServer) {
 	t.Helper()
+	return mailViewer(t, general, kitty, func(web string) []byte { return pictureMail(web, extra) })
+}
+
+// mailViewer opens a mail with the subject "pictures" in the viewer. The
+// mail gets the address of a picture server on this computer.
+func mailViewer(t *testing.T, general string, kitty bool, mail func(web string) []byte) (*testApp, *ViewerScreen, *pictureServer) {
+	t.Helper()
 	ps := newPictureServer(t)
 	ta := newTestAppWith(t, general, "type = \"demo\"\nemail = \"you@neopine.example\"\n", 5*time.Second)
 	client := webimage.New()
@@ -126,7 +133,7 @@ func pictureViewer(t *testing.T, general string, kitty bool, extra string) (*tes
 	ta.a.webimg = client
 	ta.a.inlineKitty = kitty
 	ta.a.cellW, ta.a.cellH = 10, 20
-	if err := ta.ac.Store.Append(context.Background(), "INBOX", pictureMail(ps.URL, extra), nil, time.Now()); err != nil {
+	if err := ta.ac.Store.Append(context.Background(), "INBOX", mail(ps.URL), nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	ta.run(ta.a.openCmd(ta.ac, "INBOX", true, false))
@@ -797,5 +804,114 @@ func TestViewerPicturesDefault(t *testing.T) {
 	}
 	if pictureRows(t, v, "[Image of One]") == 0 || strings.Contains(viewerText(v), "web picture") {
 		t.Errorf("the web pictures do not show without a key")
+	}
+}
+
+// digestMail is a mail as a school sends it: a plain text part that
+// names its pictures in Markdown form, and an HTML part with the same
+// pictures as <img>.
+func digestMail(web string) []byte {
+	text := "Daily digest\r\n" + strings.Repeat("-", 40) + "\r\n\r\n1.   Bake sale on Friday\r\n\r\n" +
+		" ![](" + web + "/one.png)\r\n" +
+		"![](" + web + "/two.png)\r\n\r\n" +
+		"To see the post, visit:\r\nhttps://example.org/feeds/1\r\n\r\n" +
+		"In a line ![logo](" + web + "/one.png) with text.\r\n" +
+		"![gone](" + web + "/none.png)\r\n" +
+		"![a](" + web + "/one.png) ![b](" + web + "/two.png \"a title\")\r\n" +
+		"> ![quoted](" + web + "/two.png)\r\n" +
+		"![part](cid:x@example.org) ![file](picture.png)\r\n" +
+		"The end.\r\n"
+	html := `<html><body><p>Daily digest</p><p>1. Bake sale on Friday</p>
+<p><img src="` + web + `/one.png" alt="Flyer"></p><p>The end of the HTML part.</p></body></html>`
+	return []byte("From: School <school@example.org>\r\nTo: you@neopine.example\r\nSubject: pictures\r\n" +
+		"Message-ID: <digest@example.org>\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/alternative; boundary=\"alt\"\r\n\r\n" +
+		"--alt\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + text +
+		"--alt\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + html + "\r\n--alt--\r\n")
+}
+
+// TestViewerPicturesMarkdown: a plain text part that names pictures as
+// ![](https://...) shows them. A line that is only pictures gives its
+// place to them; a line with other text, a picture that does not load, a
+// quoted line and a picture that is not on the web keep their text.
+func TestViewerPicturesMarkdown(t *testing.T) {
+	ta, v, ps := mailViewer(t, "", true, digestMail)
+	text := viewerText(v)
+	if strings.Contains(text, "HTML part") {
+		t.Fatalf("the HTML part is shown (html = prefer-text is the default):\n%s", text)
+	}
+	// 3 times one.png, 2 times two.png (not the quoted one), and the
+	// picture that is not there.
+	if ps.count("/one.png") != 3 || ps.count("/two.png") != 2 || ps.count("/none.png") != 1 {
+		t.Fatalf("asked the server: one %d, two %d, none %d", ps.count("/one.png"), ps.count("/two.png"), ps.count("/none.png"))
+	}
+	for _, gone := range []string{" ![](" + ps.URL + "/one.png)", "\n![](" + ps.URL + "/two.png)", "![a](", "![b]("} {
+		if strings.Contains(text, gone) {
+			t.Errorf("the line %q is still on the screen:\n%s", gone, text)
+		}
+	}
+	for _, stays := range []string{"In a line ![logo](" + ps.URL + "/one.png) with text.", "![gone](" + ps.URL + "/none.png)",
+		"> ![quoted](" + ps.URL + "/two.png)", "![part](cid:x@example.org) ![file](picture.png)", "1.   Bake sale on Friday", "The end."} {
+		if !strings.Contains(text, stays) {
+			t.Errorf("the line %q is not on the screen:\n%s", stays, text)
+		}
+	}
+	// The pictures are where their lines were: after the heading, before
+	// "To see the post".
+	head, post := rowOf(t, v, "Bake sale on Friday"), rowOf(t, v, "To see the post")
+	pics := 0
+	for _, l := range v.lines[head:post] {
+		if l.kind == lkImage && strings.Contains(l.text, string(term.KittyPlaceholder)) {
+			pics++
+		}
+	}
+	// one.png is 160x120 = 6 rows of 20 pixels, two.png is 140x140 = 7.
+	if pics != 13 {
+		t.Errorf("%d picture rows between the heading and the next text, want 13", pics)
+	}
+	if n := pictureRows(t, v, "In a line"); n != 6 {
+		t.Errorf("%d picture rows at the line with text, want 6", n)
+	}
+	if !strings.Contains(v.imageNote(ta.a), "1 picture did not load") {
+		t.Errorf("note: %q", v.imageNote(ta.a))
+	}
+	// A reply quotes the text as the mail has it.
+	if !strings.Contains(v.c.parsed.Text, "![]("+ps.URL+"/two.png)") {
+		t.Error("the text of the message lost its Markdown line")
+	}
+}
+
+// TestViewerPicturesMarkdownAsk: with web_images = ask the lines stay as
+// text until Y; with never they stay for good.
+func TestViewerPicturesMarkdownAsk(t *testing.T) {
+	ta, v, ps := mailViewer(t, "web_images = \"ask\"", true, digestMail)
+	if ps.total() != 0 {
+		t.Fatalf("the web was asked before Y: %d", ps.total())
+	}
+	if text := viewerText(v); !strings.Contains(text, " ![]("+ps.URL+"/one.png)") || !strings.Contains(text, "6 web pictures are not shown. Y loads them") {
+		t.Fatalf("before Y:\n%s", text)
+	}
+	ta.key("y")
+	ta.a.View()
+	if text := viewerText(v); strings.Contains(text, " ![]("+ps.URL+"/one.png)") || ps.count("/one.png") != 3 {
+		t.Fatalf("after Y (%d loads):\n%s", ps.count("/one.png"), text)
+	}
+
+	_, v, ps = mailViewer(t, "web_images = \"never\"", true, digestMail)
+	if text := viewerText(v); ps.total() != 0 || !strings.Contains(text, " ![]("+ps.URL+"/one.png)") {
+		t.Fatalf("never: %d loads\n%s", ps.total(), text)
+	}
+}
+
+// TestViewerPicturesMarkdownHTML: with html = prefer-html the HTML part
+// is shown, with its own pictures.
+func TestViewerPicturesMarkdownHTML(t *testing.T) {
+	_, v, ps := mailViewer(t, "html = \"prefer-html\"", true, digestMail)
+	text := viewerText(v)
+	if !strings.Contains(text, "The end of the HTML part.") || strings.Contains(text, "![") {
+		t.Fatalf("text:\n%s", text)
+	}
+	if ps.count("/one.png") != 1 || ps.total() != 1 {
+		t.Fatalf("loads: %d of one.png, %d in all", ps.count("/one.png"), ps.total())
 	}
 }

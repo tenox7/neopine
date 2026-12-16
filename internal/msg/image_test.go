@@ -2,6 +2,7 @@ package msg
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -180,4 +181,135 @@ func TestHTMLImagesLead(t *testing.T) {
 			t.Errorf("%s: Lead %v, want %v", name, im.Lead, want[name])
 		}
 	}
+}
+
+// TestTextImages: pictures in Markdown form in a plain text.
+func TestTextImages(t *testing.T) {
+	text := strings.Join([]string{
+		"Daily digest",                                                                            // 0
+		" ![](https://img.example/one.png)",                                                       // 1: alone, a space before it
+		"![Alt text](HTTPS://img.example/Two.PNG \"title\")",                                      // 2: alone, a title
+		"Text ![in](http://img.example/3.png) a line.",                                            // 3
+		"![a](https://x.example/a.png)  ![b](<https://x.example/b.png>)",                          // 4: two, alone
+		"![lead](https://x.example/l.png) and text",                                               // 5: first on its line
+		"> ![quoted](https://x.example/q.png)",                                                    // 6: none
+		">> ![quoted](https://x.example/q.png)",                                                   // 7: none
+		"![cid](cid:part@example.org) ![rel](pic.png) ![data](data:image/png;base64,AAAA)",        // 8: none
+		"![ftp](ftp://x.example/p.png) ![js](javascript:alert(1)) ![](https://)",                  // 9: none
+		"[![badge](https://x.example/badge.svg)](https://x.example/link)",                         // 10: inside a link
+		"![unclosed](https://x.example/u.png",                                                     // 11: none
+		"![](https://x.example/sp ace.png)",                                                       // 12: none (a space in the address)
+		"\\![](https://x.example/esc.png) !(https://x.example/n.png) [](https://x.example/n.png)", // 13: the first is found: the text is no Markdown
+		"![ctl\x1b[31m](https://x.example/c.png)",                                                 // 14
+	}, "\n")
+	got := textImages(cleanText(text))
+	type want struct {
+		line        int
+		src, alt    string
+		lead, alone bool
+	}
+	wants := []want{
+		{1, "https://img.example/one.png", "", true, true},
+		{2, "https://img.example/Two.PNG", "Alt text", true, true},
+		{3, "http://img.example/3.png", "in", false, false},
+		{4, "https://x.example/a.png", "a", true, true},
+		{4, "https://x.example/b.png", "b", false, true},
+		{5, "https://x.example/l.png", "lead", true, false},
+		{10, "https://x.example/badge.svg", "badge", false, false},
+		{13, "https://x.example/esc.png", "", false, false},
+		{14, "https://x.example/c.png", "ctl[31m", true, true},
+	}
+	if len(got) != len(wants) {
+		t.Fatalf("%d pictures, want %d: %+v", len(got), len(wants), got)
+	}
+	for i, w := range wants {
+		g := got[i]
+		if g.TextLine != w.line || g.Line != w.line || g.Src != w.src || g.Alt != w.alt || g.Lead != w.lead || g.Alone != w.alone || !g.Web() {
+			t.Errorf("picture %d: %+v, want %+v", i, g, w)
+		}
+	}
+	// A text with no picture, and the most pictures of one text.
+	if textImages("no pictures here ! [x] (y)") != nil || textImages("") != nil {
+		t.Error("pictures in a text with none")
+	}
+	many := strings.Repeat("![](https://x.example/p.png) ", 3*maxImages) + "\n" + strings.Repeat("![](https://x.example/p.png)\n", maxImages)
+	if n := len(textImages(many)); n != maxImages {
+		t.Errorf("%d pictures of a text with too many, want %d", n, maxImages)
+	}
+}
+
+// TestParseTextImages: the parser gives the pictures of a plain text
+// body, and of the text half of a mail with both halves. The text itself
+// stays as the mail has it.
+func TestParseTextImages(t *testing.T) {
+	plain := "Subject: x\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n![](https://img.example/a.png)\r\nBye\r\n"
+	p, _ := Parse([]byte(plain), Options{})
+	if len(p.Images) != 1 || p.Images[0].TextLine != 1 || !p.Images[0].Alone || p.Styled != "" || !strings.Contains(p.Text, "![](https://img.example/a.png)") {
+		t.Fatalf("plain: %+v\n%q", p.Images, p.Text)
+	}
+	// A note before the text moves the picture down with its line.
+	p.Note("[note]")
+	if p.Images[0].TextLine != 3 || strings.Split(p.Text, "\n")[3] != "![](https://img.example/a.png)" {
+		t.Fatalf("after a note: line %d of %q", p.Images[0].TextLine, p.Text)
+	}
+	// A filter changed the text: the picture is not tied to a line.
+	p.ImagesToEnd()
+	if p.Images[0].Alone || p.Images[0].Lead {
+		t.Fatalf("after a filter: %+v", p.Images[0])
+	}
+	both := "Subject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n" +
+		"--b\r\nContent-Type: text/plain\r\n\r\n![](https://img.example/text.png)\r\n" +
+		"--b\r\nContent-Type: text/html\r\n\r\n<p><img src=\"https://img.example/html.png\"></p>\r\n--b--\r\n"
+	if p, _ := Parse([]byte(both), Options{}); len(p.Images) != 1 || p.Images[0].Src != "https://img.example/text.png" {
+		t.Fatalf("prefer text: %+v", p.Images)
+	}
+	if p, _ := Parse([]byte(both), Options{PreferHTML: true}); len(p.Images) != 1 || p.Images[0].Src != "https://img.example/html.png" || p.Images[0].Alone {
+		t.Fatalf("prefer HTML: %+v", p.Images)
+	}
+}
+
+// FuzzTextImages: any text. Each picture found is on the web, is on the
+// line it names, and that line is no quoted line.
+func FuzzTextImages(f *testing.F) {
+	f.Add("![](https://x.example/a.png)")
+	f.Add(" ![a](http://x/b) ![c](<https://y/d> \"t\")\n> ![q](https://q/q)\n![](cid:x)")
+	f.Add("![" + strings.Repeat("[", 500) + "](https://x/y)" + strings.Repeat("![](", 500))
+	f.Add("![](https://x/\x00\x1b[2J)\r\n![\xff](https://\xff/)")
+	f.Fuzz(func(t *testing.T, text string) {
+		if len(text) > 1<<16 {
+			return
+		}
+		imgs := textImages(text)
+		if len(imgs) > maxImages {
+			t.Fatalf("%d pictures", len(imgs))
+		}
+		lines := strings.Split(text, "\n")
+		last := -1
+		for _, im := range imgs {
+			if !im.Web() || im.CID() != "" {
+				t.Fatalf("not on the web: %q", im.Src)
+			}
+			if im.TextLine < last || im.TextLine >= len(lines) || im.Line != im.TextLine {
+				t.Fatalf("line %d of %d (the one before: %d)", im.TextLine, len(lines), last)
+			}
+			last = im.TextLine
+			line := lines[im.TextLine]
+			if QuoteDepth(line) > 0 || !strings.Contains(line, "![") {
+				t.Fatalf("picture on the line %q", line)
+			}
+			if strings.ContainsAny(im.Src, " \t\r\n()<>\"\x00\x1b") || cleanLine(im.Src) != im.Src || cleanLine(im.Alt) != im.Alt {
+				t.Fatalf("address %q, alt %q", im.Src, im.Alt)
+			}
+			if im.Alone && strings.TrimSpace(mdImage.ReplaceAllString(line, "")) != "" {
+				t.Fatalf("alone on the line %q", line)
+			}
+		}
+		// The parser takes the same text as a mail.
+		p, _ := Parse([]byte("Subject: x\r\n\r\n"+text), Options{})
+		for _, im := range p.Images {
+			if n := strings.Count(p.Text, "\n"); im.TextLine > n && im.TextLine != math.MaxInt {
+				t.Fatalf("picture at line %d of a text with %d lines", im.TextLine, n+1)
+			}
+		}
+	})
 }
