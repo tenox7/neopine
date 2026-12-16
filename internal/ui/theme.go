@@ -24,6 +24,7 @@ type Theme struct {
 	Rounded bool
 
 	Title, TitleDim                  lipgloss.Style
+	Divider                          lipgloss.Style // the line between the index and the preview: as the title bar
 	KeyName, KeyLabel                lipgloss.Style
 	Status, Prompt, Error            lipgloss.Style
 	Selected, Normal, Dim, Bold      lipgloss.Style
@@ -135,6 +136,9 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 		t.MenuKey = s().Bold(true)
 		t.MenuText = s()
 	}
+	// The divider of the preview pane looks as the title bar, until the
+	// user gives it colors of its own (divider_fg, divider_bg).
+	t.Divider = t.Title
 	if g.Emoji != nil {
 		t.Emoji = *g.Emoji && !t.VT
 		if t.Emoji {
@@ -162,13 +166,14 @@ type ColorItem struct {
 var ColorItems = []ColorItem{
 	{"title", "Title bar", " NEOPINE   MESSAGE INDEX ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Title} }},
 	{"title_info", "Title bar: folder", " Folder: INBOX  12 Messages ", false, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.TitleDim} }},
+	{"divider", "Preview: divider line", "  Lunch on Friday                    57% ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Divider} }},
 	{"key", "Key menu: keys", " ? ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.KeyName} }},
 	{"key_label", "Key menu: commands", "Help   Compose", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.KeyLabel} }},
 	{"status", "Status line", " [Message sent] ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Status} }},
 	{"prompt", "Questions", " Save to folder: ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Prompt} }},
 	{"error", "Errors", " [No such folder] ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Error} }},
 	{"select", "Selected line", "  12 Dec 15 Ada Lovelace   Subject ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Selected} }},
-	{"normal", "Index: read mail", "  11 Dec 14 Grace Hopper   Subject", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Normal} }},
+	{"normal", "Normal text", "The text of a message, and read mail in the index", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Normal} }},
 	{"unseen", "Index: new mail", "N 12 Dec 15 Ada Lovelace   Subject", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Unseen} }},
 	{"flagged", "Index: flagged mail", "* 10 Dec 13 Ken Thompson   Subject", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Flagged} }},
 	{"deleted", "Index: deleted mail", "D  9 Dec 12 Prince         Subject", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Deleted} }},
@@ -278,6 +283,11 @@ func applyOverride(t *Theme, ov config.ThemeOverride) {
 			if bg != nil && it.BG {
 				*st = st.Background(bg)
 			}
+		}
+		if it.Key == "title" {
+			// The divider follows the title bar; its own colors come
+			// later in the list and win.
+			t.Divider = t.Title
 		}
 	}
 	// The right part of the title bar is on the title's background.

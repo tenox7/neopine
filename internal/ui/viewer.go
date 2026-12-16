@@ -63,15 +63,19 @@ func standsForLine(group []*vimage) bool {
 // ViewerScreen is Pine's MESSAGE TEXT screen.
 type ViewerScreen struct {
 	baseScreen
-	f        *Folder
-	uid      mail.UID
-	c        *cachedMsg
-	err      error
-	lines    []vline
-	width    int
-	top      int
-	height   int
-	full     bool               // all headers
+	f      *Folder
+	uid    mail.UID
+	c      *cachedMsg
+	err    error
+	lines  []vline
+	width  int
+	top    int
+	height int
+	full   bool // all headers
+	// preview: this is the preview pane of the index (preview.go): the
+	// text only, no header, no pictures, and the message is not marked
+	// as read by the load.
+	preview  bool
 	links    map[int][]linkSpan // by line (index of lines), the lines drawn last
 	allLinks []string
 	linkSel  int // selected link (Tab), -1 none
@@ -119,6 +123,9 @@ func (s *ViewerScreen) load(a *App) tea.Cmd {
 	if c, ok := msgCache[k]; ok {
 		s.c = &c
 		s.width = 0
+		if s.preview {
+			return nil
+		}
 		return a.markSeen(s.f, s.uid)
 	}
 	return a.fetchCmd(s.f.acct, s.f.name, s.uid)
@@ -134,6 +141,9 @@ func (s *ViewerScreen) Update(a *App, m tea.Msg) tea.Cmd {
 		cachePut(msgKey{fm.acct, fm.folder, fm.uid}, c)
 		s.c = &c
 		s.width = 0
+		if s.preview {
+			return nil // the index marks it as read when the user stays on it
+		}
 		return a.markSeen(s.f, s.uid)
 	}
 	switch m := m.(type) {
@@ -415,43 +425,10 @@ func (s *ViewerScreen) build(a *App, w int) {
 			first = false
 		}
 	}
-	if s.full {
-		for _, l := range strings.Split(strings.TrimRight(p.RawHeader(), "\n"), "\n") {
-			name := ""
-			if i := strings.Index(l, ":"); i > 0 {
-				name = l[:i]
-			}
-			for j, wl := range msg.WrapLine(l, w-1) {
-				if j > 0 {
-					wl, name = "    "+wl, ""
-				}
-				s.lines = append(s.lines, vline{kind: lkHeader, text: wl, name: name})
-			}
-		}
+	if s.preview {
+		s.previewHead(a, w)
 	} else {
-		if !p.Date.IsZero() {
-			hdr("Date", p.Date.Local().Format("Mon, 2 Jan 2006 15:04:05 -0700"))
-		}
-		hdr("From", mail.FormatDisplay(p.From))
-		if len(p.ReplyTo) > 0 && mail.FormatDisplay(p.ReplyTo) != mail.FormatDisplay(p.From) {
-			hdr("Reply-To", mail.FormatDisplay(p.ReplyTo))
-		}
-		hdr("To", mail.FormatDisplay(p.To))
-		hdr("Cc", mail.FormatDisplay(p.Cc))
-		hdr("Subject", p.Subject)
-	}
-	add(lkBody, "")
-	if len(p.Attachments) > 0 {
-		var rows []string
-		if p.Body != nil {
-			lines := strings.Count(p.Text, "\n") + 1
-			rows = append(rows, fmt.Sprintf("%-4s Shown  %6d lines  Text", p.Body.ID, lines))
-		}
-		for _, at := range p.Attachments {
-			rows = append(rows, fmt.Sprintf("%-4s OK     %11s  %s", at.ID, humanSize(int64(len(at.Body))), describePart(at)))
-		}
-		s.box(a, "Parts/Attachments", rows, w)
-		add(lkBody, "")
+		s.head(a, w, hdr)
 	}
 	if note := s.imageNote(a); note != "" {
 		add(lkPart, "  "+msg.Truncate(note, max(10, w-3), "..."))
@@ -562,6 +539,68 @@ func (s *ViewerScreen) build(a *App, w int) {
 			}
 			k--
 		}
+	}
+}
+
+// head adds the header of the message and the list of its parts.
+func (s *ViewerScreen) head(a *App, w int, hdr func(name, value string)) {
+	p := s.c.parsed
+	add := func(kind int, text string) { s.lines = append(s.lines, vline{kind: kind, text: text}) }
+	if s.full {
+		for _, l := range strings.Split(strings.TrimRight(p.RawHeader(), "\n"), "\n") {
+			name := ""
+			if i := strings.Index(l, ":"); i > 0 {
+				name = l[:i]
+			}
+			for j, wl := range msg.WrapLine(l, w-1) {
+				if j > 0 {
+					wl, name = "    "+wl, ""
+				}
+				s.lines = append(s.lines, vline{kind: lkHeader, text: wl, name: name})
+			}
+		}
+	} else {
+		if !p.Date.IsZero() {
+			hdr("Date", p.Date.Local().Format("Mon, 2 Jan 2006 15:04:05 -0700"))
+		}
+		hdr("From", mail.FormatDisplay(p.From))
+		if len(p.ReplyTo) > 0 && mail.FormatDisplay(p.ReplyTo) != mail.FormatDisplay(p.From) {
+			hdr("Reply-To", mail.FormatDisplay(p.ReplyTo))
+		}
+		hdr("To", mail.FormatDisplay(p.To))
+		hdr("Cc", mail.FormatDisplay(p.Cc))
+		hdr("Subject", p.Subject)
+	}
+	add(lkBody, "")
+	if len(p.Attachments) > 0 {
+		var rows []string
+		if p.Body != nil {
+			lines := strings.Count(p.Text, "\n") + 1
+			rows = append(rows, fmt.Sprintf("%-4s Shown  %6d lines  Text", p.Body.ID, lines))
+		}
+		for _, at := range p.Attachments {
+			rows = append(rows, fmt.Sprintf("%-4s OK     %11s  %s", at.ID, humanSize(int64(len(at.Body))), describePart(at)))
+		}
+		s.box(a, "Parts/Attachments", rows, w)
+		add(lkBody, "")
+	}
+}
+
+// previewHead is the top of a preview: no header (the index line has the
+// sender and the subject), and one line that tells what the full view
+// has more.
+func (s *ViewerScreen) previewHead(a *App, w int) {
+	p := s.c.parsed
+	var more []string
+	if n := len(p.Attachments); n > 0 {
+		more = append(more, plural2(n, "1 attachment", "%d attachments"))
+	}
+	if n := len(p.Images); n > 0 {
+		more = append(more, plural2(n, "1 picture", "%d pictures"))
+	}
+	if len(more) > 0 {
+		note := "[ " + strings.Join(more, ", ") + ": Return opens the message ]"
+		s.lines = append(s.lines, vline{kind: lkPart, text: "  " + msg.Truncate(note, max(10, w-3), "...")}, vline{kind: lkBody})
 	}
 }
 

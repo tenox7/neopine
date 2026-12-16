@@ -15,7 +15,12 @@ import (
 type IndexScreen struct {
 	baseScreen
 	top    int
-	height int
+	height int // rows of the list
+
+	// The preview pane (preview.go).
+	pv     *ViewerScreen // the message under the cursor; nil = none
+	pvRows int           // rows of the preview; 0 = no preview
+	pvSeq  int           // counts the messages the preview showed: older ticks do nothing
 }
 
 func newIndex() *IndexScreen { return &IndexScreen{} }
@@ -53,7 +58,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("M", "Main Menu"), K("C", "Compose"), K("S", "Save"), K("X", "Expunge"),
 		K("*", "Flag"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
 		K("T", "TakeAddr"), K("E", "Export"), K("|", "Pipe"), K("G", "GotoFldr"),
-		K("Tab", "NextNew"), K("Q", "Quit"),
+		K("Tab", "NextNew"), K("=", "Preview"), K("Q", "Quit"),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -76,6 +81,9 @@ func (s *IndexScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, b
 		return nil, false
 	}
 	page := max(1, s.height-1)
+	if s.previewKey(a, k) {
+		return nil, true
+	}
 	switch k {
 	case "up", "p", "k", "ctrl+p":
 		s.move(a, f.cur-1)
@@ -155,6 +163,8 @@ func (s *IndexScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, b
 		return a.whereIs(f, s), true
 	case "$":
 		return a.sortPrompt(f), true
+	case "=":
+		s.togglePreview(a)
 	case "ctrl+r":
 		if f.acct.Offline {
 			a.Status("Trying %s again...", f.acct.Name())
@@ -174,6 +184,15 @@ func (s *IndexScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 	f := a.folder
 	if f == nil {
 		return nil
+	}
+	if s.pvRows > 0 && ev.Y >= s.height {
+		// In the preview: the wheel scrolls its text, a click opens a
+		// link. The line between the two does nothing.
+		if s.pv == nil || ev.Y == s.height {
+			return nil
+		}
+		ev.Y -= s.height + 1
+		return s.pv.Mouse(a, ev)
 	}
 	switch ev.Kind {
 	case MouseWheelUp:
@@ -216,9 +235,9 @@ func (s *IndexScreen) Fetch(a *App) tea.Cmd {
 	if f == nil {
 		return nil
 	}
-	if s.height == 0 {
-		s.height = max(1, a.h-4)
-	}
+	// The rows as the next View has them: the = key and a new screen size
+	// change the split before anything is drawn.
+	s.height, s.pvRows = s.split(a, max(1, a.h-4))
 	s.scroll(f)
 	var uids []mail.UID
 	if f.needsAll() && !f.sorted {
@@ -226,10 +245,10 @@ func (s *IndexScreen) Fetch(a *App) tea.Cmd {
 	} else {
 		uids = f.Need(s.top-s.height, s.top+2*s.height)
 	}
+	cmds := []tea.Cmd{s.syncPreview(a)}
 	if len(uids) == 0 {
-		return nil
+		return cmds[0]
 	}
-	var cmds []tea.Cmd
 	for len(uids) > 0 {
 		n := min(500, len(uids))
 		cmds = append(cmds, a.envelopesCmd(f, uids[:n]))
@@ -254,6 +273,8 @@ func (s *IndexScreen) scroll(f *Folder) {
 
 func (s *IndexScreen) View(a *App, w, h int) []string {
 	f := a.folder
+	total := h
+	h, s.pvRows = s.split(a, h)
 	s.height = h
 	if f == nil {
 		return []string{"", "  No folder is open."}
@@ -265,6 +286,15 @@ func (s *IndexScreen) View(a *App, w, h int) []string {
 	lines := make([]string, 0, h)
 	for i := s.top; i < min(f.Count(), s.top+h); i++ {
 		lines = append(lines, indexLine(a, f, i, w, i == f.cur))
+	}
+	if s.pvRows > 0 {
+		for len(lines) < h {
+			lines = append(lines, "")
+		}
+		// The text first: the line above it tells how far it is scrolled.
+		text := s.previewLines(a, w, total-h-1)
+		lines = append(lines, s.previewRule(a, w))
+		lines = append(lines, text...)
 	}
 	return lines
 }

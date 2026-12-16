@@ -120,7 +120,19 @@ folder, press X, or quit.
 
 Headers load as you scroll, so very large folders open at once.
 New mail is noticed at once (IMAP IDLE) or every check-interval seconds.
-In a Drafts folder, Return resumes the composition.`
+In a Drafts folder, Return resumes the composition.
+
+Preview: = turns it on and off (O, OTHER CMDS shows the key).  The lower
+part of the screen then shows the text of the selected message.
+  The line between the two parts looks as the title bar.  Setup, Kolor
+  gives it other colors (Preview: divider line).
+  Space and - page the text of the preview.  Space at its end goes to
+  the next message.  PgDn and PgUp page the list.
+  The mouse wheel scrolls the part it is over; a click on a link opens it.
+  The preview is the text only: Return opens the message with its
+  header, its pictures and its attachments.
+  A message that stays in the preview for 2 seconds is marked as read.
+  A screen with fewer than 10 lines for the index has no preview.`
 
 const helpViewer = `HELP FOR THE MESSAGE TEXT
 

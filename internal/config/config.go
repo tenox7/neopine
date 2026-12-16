@@ -76,8 +76,11 @@ type General struct {
 	// of all mail; default DataDir()/backup. BackupFormat: eml (default)
 	// or a mailbox format (maildir, mbox, ...). A backup keeps the format
 	// it was made with.
-	BackupDir     string `toml:"backup_dir"`
-	BackupFormat  string `toml:"backup_format"`
+	BackupDir    string `toml:"backup_dir"`
+	BackupFormat string `toml:"backup_format"`
+	// Preview: the index shows the text of the selected message below
+	// the list (a preview pane). Default off.
+	Preview       *bool  `toml:"preview"`
 	DateFormat    string `toml:"date_format"`    // index date format, Go layout
 	SortOrder     string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
 	InitialScreen string `toml:"initial_screen"` // main | index | folders

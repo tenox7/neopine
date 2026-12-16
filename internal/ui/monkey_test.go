@@ -87,6 +87,10 @@ func monkey(t *testing.T, seed uint64, steps int) {
 	if m.undo = seed%2 == 1; m.undo {
 		general = "undo_seconds = 60\n"
 	}
+	// A third of the seeds run with the preview pane in the index.
+	if seed%3 == 0 {
+		general += "preview = true\n"
+	}
 	m.start(general)
 	m.ids, m.acct = m.storeIDs(), m.acctName()
 	if len(m.ids) == 0 {

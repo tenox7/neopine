@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -92,7 +93,9 @@ func TestColorItems(t *testing.T) {
 		}
 		// The other items keep the colors of the look.
 		for _, other := range ColorItems {
-			if other.Key == it.Key || other.Key == "title_info" && it.Key == "title" {
+			// The title's colors are also behind the folder name, and
+			// on the divider of the preview.
+			if other.Key == it.Key || it.Key == "title" && (other.Key == "title_info" || other.Key == "divider") {
 				continue
 			}
 			if a, b := other.Style(th), other.Style(plain); !sameColor(a.GetForeground(), b.GetForeground()) || !sameColor(a.GetBackground(), b.GetBackground()) {
@@ -460,5 +463,46 @@ func TestKolorOnScreen(t *testing.T) {
 	a.setColor("select_bg", "#010203")
 	if out := a.View().Content; !strings.Contains(out, "48;2;1;2;3") {
 		t.Error("the selected line of the index does not have the color")
+	}
+}
+
+// TestDividerColors: the line between the index and the preview looks as
+// the title bar, follows the title's colors, and takes colors of its own.
+func TestDividerColors(t *testing.T) {
+	same := func(a, b lipgloss.Style) bool {
+		return sameColor(a.GetForeground(), b.GetForeground()) && sameColor(a.GetBackground(), b.GetBackground()) && a.GetBold() == b.GetBold() && a.GetReverse() == b.GetReverse()
+	}
+	for _, mode := range []string{"modern", "alpine", "vt"} {
+		th := NewTheme(mode, config.General{}, nil)
+		if !same(th.Divider, th.Title) {
+			t.Errorf("%s: the divider is not as the title bar", mode)
+		}
+	}
+	th := NewTheme("modern", config.General{}, config.ThemeOverride{"title_fg": "red", "title_bg": "#101010"})
+	if !same(th.Divider, th.Title) || !sameColor(th.Divider.GetBackground(), lipgloss.Color("#101010")) {
+		t.Error("the divider did not follow the colors of the title bar")
+	}
+	th = NewTheme("modern", config.General{}, config.ThemeOverride{"title_bg": "#101010", "divider_bg": "green", "divider_fg": "0"})
+	if !sameColor(th.Divider.GetBackground(), lipgloss.Color("2")) || !sameColor(th.Divider.GetForeground(), lipgloss.Color("0")) ||
+		!sameColor(th.Title.GetBackground(), lipgloss.Color("#101010")) {
+		t.Errorf("the divider's own colors: %v on %v", th.Divider.GetForeground(), th.Divider.GetBackground())
+	}
+	// On the screen: a bar over the whole width, in these colors.
+	ta := newTestAppWith(t, "ui = \"modern\"\npreview = true", "type = \"demo\"\nemail = \"you@neopine.example\"\n", 5*time.Second)
+	a := ta.a
+	s := a.top().(*IndexScreen)
+	a.setColor("divider_bg", "#0a0b0c")
+	a.View()
+	lines := s.View(a, a.w, a.h-4)
+	bar := lines[s.height]
+	if !strings.Contains(bar, "48;2;10;11;12") || ansi.StringWidth(bar) != a.w {
+		t.Errorf("the divider on the screen: %q (%d columns of %d)", bar, ansi.StringWidth(bar), a.w)
+	}
+	if strings.Contains(ansi.Strip(bar), "──") {
+		t.Errorf("the divider is a thin line: %q", ansi.Strip(bar))
+	}
+	// Kolor lists it.
+	if i := itemIndex(t, "divider"); ColorItems[i-1].Label != "Preview: divider line" {
+		t.Errorf("label: %q", ColorItems[i-1].Label)
 	}
 }
