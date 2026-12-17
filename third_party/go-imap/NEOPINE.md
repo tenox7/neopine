@@ -1,7 +1,10 @@
 # go-imap, patched for NeoPine
 
 This is go-imap v2.0.0-beta.9 (github.com/emersion/go-imap, MIT license, see
-LICENSE), without its tests. go.mod in the NeoPine root uses it with a
+LICENSE), without its tests. It is a part of the NeoPine module: its import
+path is github.com/tenox7/neopine/third_party/go-imap, and it has no go.mod
+of its own. A replace line in NeoPine's go.mod did the same before, but
+`go run` and `go install` of NeoPine from GitHub refuse a module with a
 replace line.
 
 The patch (search for "NeoPine patch"):

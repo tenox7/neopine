@@ -1,8 +1,8 @@
 package imapclient
 
 import (
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/internal"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/internal"
 )
 
 // Select sends a SELECT or EXAMINE command.

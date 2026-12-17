@@ -4,3 +4,28 @@ A modern terminal email client that looks  like [Pine](https://en.wikipedia.org/
 
 ![NeoPine in kitty: the index with the folder pane and the preview, and messages with pictures](docs/demo.gif)
 
+## Running
+
+With Go:
+
+```
+go run github.com/tenox7/neopine/cmd/neopine@latest
+```
+
+Or download a binary from [Releases](https://github.com/tenox7/neopine/releases).
+
+## Images
+
+Pictures of a message show in its text. `V`, then Return on a picture, shows it in full size.
+
+| Terminal | Protocol | In the text | Full size |
+|---|---|---|---|
+| kitty, Ghostty | kitty graphics | real pictures | yes |
+| Konsole | kitty graphics | half blocks | yes |
+| iTerm2, WezTerm | iTerm2 inline images | half blocks | yes |
+| Windows Terminal (1.22 or later), foot, mlterm, Contour, xterm (`-ti vt340`), others with sixel | sixel | half blocks | yes |
+| all others | none | half blocks | external viewer |
+
+Half blocks are coarse pictures made of colored characters.
+NeoPine asks the terminal which protocol it has. To set it by hand: `images = "kitty"`, `"sixel"`, `"iterm"` or `"external"` in the config.
+NeoPine for Windows does not ask the terminal: set `images = "sixel"` in Windows Terminal.

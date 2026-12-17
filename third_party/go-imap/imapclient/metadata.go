@@ -3,7 +3,7 @@ package imapclient
 import (
 	"fmt"
 
-	"github.com/emersion/go-imap/v2/internal/imapwire"
+	"github.com/tenox7/neopine/third_party/go-imap/internal/imapwire"
 )
 
 type GetMetadataDepth int

@@ -3,7 +3,7 @@ package imapclient
 import (
 	"fmt"
 
-	"github.com/emersion/go-imap/v2"
+	"github.com/tenox7/neopine/third_party/go-imap"
 )
 
 // Enable sends an ENABLE command.

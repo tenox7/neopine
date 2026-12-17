@@ -26,10 +26,10 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/imapclient"
 )
 
 // Server is one server.toml.

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/internal/imapnum"
-	"github.com/emersion/go-imap/v2/internal/utf7"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/internal/imapnum"
+	"github.com/tenox7/neopine/third_party/go-imap/internal/utf7"
 )
 
 // This limits the max list nesting depth to prevent stack overflow.

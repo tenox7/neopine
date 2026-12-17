@@ -1,8 +1,8 @@
 package imapmemserver
 
 import (
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/imapserver"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/imapserver"
 )
 
 type (

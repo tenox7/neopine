@@ -6,9 +6,9 @@ import (
 
 	"github.com/emersion/go-sasl"
 
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/internal"
-	"github.com/emersion/go-imap/v2/internal/imapwire"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/internal"
+	"github.com/tenox7/neopine/third_party/go-imap/internal/imapwire"
 )
 
 func (c *Conn) handleAuthenticate(tag string, dec *imapwire.Decoder) error {

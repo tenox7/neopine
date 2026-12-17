@@ -1,0 +1,73 @@
+# Release builds of NeoPine: https://goreleaser.com
+#   goreleaser release --snapshot --clean   builds all of them in dist/, publishes nothing
+#   make release                            the release of the tag on HEAD (see the Makefile)
+version: 2
+project_name: neopine
+
+builds:
+  - main: ./cmd/neopine
+    binary: neopine
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    # The same as the Makefile. The OAuth clients are optional (docs/oauth.md).
+    ldflags:
+      - -s -w
+      - -X github.com/tenox7/neopine/internal/ui.Version={{ .Version }}
+      - -X github.com/tenox7/neopine/internal/auth.GoogleClientID={{ envOrDefault "NEOPINE_GOOGLE_ID" "" }}
+      - -X github.com/tenox7/neopine/internal/auth.GoogleClientSecret={{ envOrDefault "NEOPINE_GOOGLE_SECRET" "" }}
+      - -X github.com/tenox7/neopine/internal/auth.MicrosoftClientID={{ envOrDefault "NEOPINE_MICROSOFT_ID" "" }}
+    # macOS programs are signed and notarized, on the Mac that makes the release.
+    hooks:
+      post:
+        - cmd: sh tools/macsign.sh {{ .Os }} "{{ .Path }}"
+          output: true
+    # Not here: aix and plan9. The terminal library (Bubble Tea) does not build for them.
+    targets:
+      - darwin_arm64
+      - darwin_amd64
+      - linux_amd64
+      - linux_arm64
+      - linux_arm_6
+      - linux_arm_7
+      - linux_386
+      - linux_riscv64
+      - linux_ppc64le
+      - linux_ppc64
+      - linux_s390x
+      - linux_loong64
+      - linux_mips
+      - linux_mipsle
+      - linux_mips64
+      - linux_mips64le
+      - windows_amd64
+      - windows_arm64
+      - windows_386
+      - freebsd_amd64
+      - freebsd_arm64
+      - freebsd_386
+      - openbsd_amd64
+      - openbsd_arm64
+      - netbsd_amd64
+      - netbsd_arm64
+      - dragonfly_amd64
+      - solaris_amd64
+      - illumos_amd64
+
+# The programs as they are, no archives: neopine-linux-amd64, neopine-windows-arm64.exe ...
+archives:
+  - formats: [binary]
+    name_template: "{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}"
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev"
+
+# The notes of a release are written by hand: goreleaser keeps them.
+changelog:
+  disable: true
+release:
+  mode: keep-existing

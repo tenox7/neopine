@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/emersion/go-imap/v2"
+	"github.com/tenox7/neopine/third_party/go-imap"
 
 	"github.com/tenox7/neopine/internal/mail"
 )

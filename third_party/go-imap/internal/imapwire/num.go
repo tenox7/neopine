@@ -3,8 +3,8 @@ package imapwire
 import (
 	"unsafe"
 
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/internal/imapnum"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/internal/imapnum"
 )
 
 type NumKind int

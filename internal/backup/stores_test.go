@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/imapserver"
-	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/imapserver"
+	"github.com/tenox7/neopine/third_party/go-imap/imapserver/imapmemserver"
 
 	"github.com/tenox7/neopine/internal/auth"
 	"github.com/tenox7/neopine/internal/backend"

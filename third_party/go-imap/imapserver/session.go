@@ -3,9 +3,9 @@ package imapserver
 import (
 	"fmt"
 
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/internal/imapwire"
 	"github.com/emersion/go-sasl"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/internal/imapwire"
 )
 
 var errAuthFailed = &imap.Error{

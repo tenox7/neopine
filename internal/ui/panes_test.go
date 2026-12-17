@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -408,7 +409,9 @@ func TestPreviewSide(t *testing.T) {
 		}
 	}
 	// Two lines for a message: the sender and the date, then the subject.
-	if a, b := cut(lines[0], 0, 40), cut(lines[1], 0, 40); !strings.Contains(a, "Neopine Team") || !strings.Contains(a, "Nov 16") ||
+	// The date is 30 days before today: any month and day.
+	date := regexp.MustCompile(`[A-Z][a-z][a-z] [ 0-9][0-9]\s*$`)
+	if a, b := cut(lines[0], 0, 40), cut(lines[1], 0, 40); !strings.Contains(a, "Neopine Team") || !date.MatchString(a) ||
 		!strings.HasPrefix(b, "     Welcome to NeoPine") || strings.Contains(a, "Welcome") {
 		t.Errorf("the first message:\n%q\n%q", a, b)
 	}

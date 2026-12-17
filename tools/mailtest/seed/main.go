@@ -18,8 +18,8 @@ import (
 	"log"
 	"strings"
 
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/imapclient"
+	"github.com/tenox7/neopine/third_party/go-imap"
+	"github.com/tenox7/neopine/third_party/go-imap/imapclient"
 
 	"github.com/tenox7/neopine/internal/backend/demo"
 	"github.com/tenox7/neopine/internal/mail"

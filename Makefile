@@ -1,6 +1,8 @@
 VERSION ?= $(shell git describe --tags 2>/dev/null || echo 0.1)
 # NeoPine's own OAuth clients (docs/oauth.md): set them in oauth.mk, not in git.
 -include oauth.mk
+# The names for signing the macOS programs of a release (.env.example): in .env, not in git.
+-include .env
 AUTH := github.com/tenox7/neopine/internal/auth
 LDFLAGS := -s -w -X github.com/tenox7/neopine/internal/ui.Version=$(VERSION) \
 	-X $(AUTH).GoogleClientID=$(NEOPINE_GOOGLE_ID) \
@@ -9,7 +11,7 @@ LDFLAGS := -s -w -X github.com/tenox7/neopine/internal/ui.Version=$(VERSION) \
 GOFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
-.PHONY: all build test race check devmail mailtest mailtest-stop mailtest-check mailtest-try mailtest-seed dovecot dovecot-stop itest spooltest cclienttest dist install clean
+.PHONY: all build test race check devmail mailtest mailtest-stop mailtest-check mailtest-try mailtest-seed dovecot dovecot-stop itest spooltest cclienttest dist release install clean
 
 all: build
 
@@ -24,7 +26,7 @@ race:
 
 check:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; echo "gofmt: files above need gofmt -w"; exit 1; }
-	go vet ./...
+	go vet $$(go list ./... | grep -v /third_party/)
 	go test -race ./...
 
 # Test mail servers in Docker, one folder each in tools/mailtest (compose.yml
@@ -69,6 +71,18 @@ dist:
 		echo "dist/neopine-$$os-$$arch$$ext"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -o dist/neopine-$$os-$$arch$$ext ./cmd/neopine || exit 1; \
 	done
+
+# A release, made on a Mac: all changes committed and pushed, then
+#   git tag vX.Y.Z && git push origin vX.Y.Z && make release
+# goreleaser builds the programs for all systems (.goreleaser.yaml), signs and
+# notarizes the macOS ones (tools/macsign.sh) and puts them on the GitHub release.
+# The certificate and the Apple login stay in the keychain of the Mac.
+release:
+	@test -n "$(DEV_ID)" || { echo "DEV_ID is not set: copy .env.example to .env and fill it in"; exit 1; }
+	@test -n "$(NOTARY_PROFILE)" || { echo "NOTARY_PROFILE is not set: copy .env.example to .env and fill it in"; exit 1; }
+	@GITHUB_TOKEN="$$(gh auth token)" DEV_ID="$(DEV_ID)" NOTARY_PROFILE="$(NOTARY_PROFILE)" \
+		NEOPINE_GOOGLE_ID="$(NEOPINE_GOOGLE_ID)" NEOPINE_GOOGLE_SECRET="$(NEOPINE_GOOGLE_SECRET)" NEOPINE_MICROSOFT_ID="$(NEOPINE_MICROSOFT_ID)" \
+		goreleaser release --clean $(ARGS)
 
 install:
 	go install $(GOFLAGS) ./cmd/neopine
