@@ -24,10 +24,11 @@ type Theme struct {
 	Rounded bool
 
 	Title, TitleDim                  lipgloss.Style
-	Divider                          lipgloss.Style // the line between the index and the preview: as the title bar
+	Divider                          lipgloss.Style // the bar above the text of the preview: as the title bar
 	KeyName, KeyLabel                lipgloss.Style
 	Status, Prompt, Error            lipgloss.Style
 	Selected, Normal, Dim, Bold      lipgloss.Style
+	SelectedOff                      lipgloss.Style // the selected line of a pane the keys do not go to (panes.go)
 	Unseen, Deleted, Flagged, Accent lipgloss.Style
 	HeaderName, HeaderValue          lipgloss.Style
 	Quote                            []lipgloss.Style
@@ -90,6 +91,7 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 		t.Prompt = s().Foreground(lipgloss.Color("#1a1b26")).Background(lipgloss.Color("#9ece6a"))
 		t.Error = s().Foreground(lipgloss.Color("#ffffff")).Background(lipgloss.Color("#db4b4b")).Bold(true)
 		t.Selected = s().Foreground(lipgloss.Color("#ffffff")).Background(lipgloss.Color("#364a82"))
+		t.SelectedOff = s().Foreground(lipgloss.Color("#c0caf5")).Background(lipgloss.Color("#292e42"))
 		t.Dim = s().Foreground(lipgloss.Color("#737aa2"))
 		t.Unseen = s().Bold(true).Foreground(lipgloss.Color("#c0caf5"))
 		t.Deleted = s().Foreground(lipgloss.Color("#737aa2")).Strikethrough(true)
@@ -121,6 +123,7 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 		t.Status, t.Prompt = rev, rev
 		t.Error = rev.Bold(true)
 		t.Selected = rev
+		t.SelectedOff = s().Underline(true)
 		t.Dim = s()
 		t.Unseen = s().Bold(true)
 		t.Deleted = s()
@@ -166,13 +169,14 @@ type ColorItem struct {
 var ColorItems = []ColorItem{
 	{"title", "Title bar", " NEOPINE   MESSAGE INDEX ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Title} }},
 	{"title_info", "Title bar: folder", " Folder: INBOX  12 Messages ", false, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.TitleDim} }},
-	{"divider", "Preview: divider line", "  Lunch on Friday                    57% ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Divider} }},
+	{"divider", "Preview: bar above text", "  Lunch on Friday                    57% ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Divider} }},
 	{"key", "Key menu: keys", " ? ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.KeyName} }},
 	{"key_label", "Key menu: commands", "Help   Compose", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.KeyLabel} }},
 	{"status", "Status line", " [Message sent] ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Status} }},
 	{"prompt", "Questions", " Save to folder: ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Prompt} }},
 	{"error", "Errors", " [No such folder] ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Error} }},
 	{"select", "Selected line", "  12 Dec 15 Ada Lovelace   Subject ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Selected} }},
+	{"select_off", "Selected line: other pane", "  INBOX                          3 ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.SelectedOff} }},
 	{"normal", "Normal text", "The text of a message, and read mail in the index", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Normal} }},
 	{"unseen", "Index: new mail", "N 12 Dec 15 Ada Lovelace   Subject", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Unseen} }},
 	{"flagged", "Index: flagged mail", "* 10 Dec 13 Ken Thompson   Subject", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Flagged} }},

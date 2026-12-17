@@ -8,7 +8,7 @@ A terminal email client that looks and works like Pine and Alpine, written in Go
 |---|---|
 | Look | Pine screens and keys: main menu, index, viewer, folder list, composer, address book |
 | Modes | `modern` (color, emoji, mouse), `alpine` (classic reverse video), `vt` (VT100/VT220, DEC line drawing, 7-bit) |
-| Preview | `=` in the index: the text of the selected message shows below the list |
+| Panes | In the index: `=` shows the text of the selected message, `~` puts it below the list or at its right, `\` shows the folders at the left, `[` and `]` open the folder before and the next one. The mouse moves the lines between the panes |
 | Colors | Setup, K (Kolor): a text color and a background for each thing on the screen, in the `modern` look |
 | Mail | IMAP with IDLE, SMTP, sendmail, Maildir |
 | Local mail | as Pine: INBOX is `/var/mail/USER`, folders are the files in `~/mail`, in every format Pine knows: mbox, MMDF, MBX, MIX, MH, MX, Tenex, MTX, and maildir. Locks like Pine and the mail server |

@@ -251,9 +251,18 @@ func (a *App) foldersCmd(ac *Account) tea.Cmd {
 // openCmd opens a folder. reopen: it is a refresh of the open folder.
 // Else another folder opens, and the moves that wait go to the server
 // first, so that folder shows them (U cannot undo them any more).
+// opening is a folder the user asked for, while the store opens it.
+type opening struct {
+	acct *Account
+	name string
+}
+
 func (a *App) openCmd(ac *Account, name string, reopen, focus bool) tea.Cmd {
 	a.reloadSeq++
 	seq := a.reloadSeq
+	if !reopen {
+		a.opening, a.openSeq = &opening{acct: ac, name: name}, seq
+	}
 	open := func() tea.Msg {
 		ctx, cancel := ctxT()
 		defer cancel()
@@ -482,6 +491,15 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 			if a.folder == nil || a.folder.acct != m.acct || a.folder.name != m.name || m.seq < a.reloadMin {
 				return nil, true
 			}
+		}
+		if !m.reopen {
+			if m.seq < a.openSeq {
+				// The user asked for another folder after this one
+				// (] ] ] in the index): the last one wins, in any order
+				// the stores answer.
+				return nil, true
+			}
+			a.opening = nil
 		}
 		if m.err != nil {
 			a.Error("Cannot open %q: %v", m.name, m.err)

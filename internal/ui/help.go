@@ -122,16 +122,47 @@ Headers load as you scroll, so very large folders open at once.
 New mail is noticed at once (IMAP IDLE) or every check-interval seconds.
 In a Drafts folder, Return resumes the composition.
 
-Preview: = turns it on and off (O, OTHER CMDS shows the key).  The lower
-part of the screen then shows the text of the selected message.
-  The line between the two parts looks as the title bar.  Setup, Kolor
-  gives it other colors (Preview: divider line).
+Panes: three keys change what the index shows (O, OTHER CMDS shows
+them).  NeoPine keeps the choice.
+
+  =  Preview on and off: the text of the selected message.
+  ~  Layout: the preview below the list, or at its right.
+  \  Folder pane on and off: the folders in a column at the left.
+
+    folders | messages          folders | messages | preview
+            |----------                 |          |
+            | preview                   |          |
+
+  [  ]  Open the folder before, the next folder (the order of the
+        folder list).  The folder pane need not be on the screen.
+
+Sizes: the mouse moves the lines between the panes.  Press the button
+  on a line, move the mouse, let the button go.  NeoPine keeps the size.
+  Two quick clicks on a line give back the size NeoPine chooses.
+
+Preview:
   Space and - page the text of the preview.  Space at its end goes to
   the next message.  PgDn and PgUp page the list.
   The mouse wheel scrolls the part it is over; a click on a link opens it.
   The preview is the text only: Return opens the message with its
   header, its pictures and its attachments.
   A message that stays in the preview for 2 seconds is marked as read.
+  The bar above the text looks as the title bar.  Setup, Kolor gives it
+  other colors (Preview: bar above text).
+  At the right of the list, a message takes two lines of the list: the
+  sender and the date, then the subject.
+
+Folder pane:
+  < or Left   the keys go to the folders (the bar moves there)
+  P, N        the folder before, the next folder
+  Return, >   open the folder; the keys go back to the messages
+  Tab         back to the messages, no folder opens
+  <           again: the folder list (add, rename, delete a folder)
+  A click on a folder opens it.  The number is its new mail.
+  The commands for messages (D, R, F...) do nothing in the folder pane.
+
+  A small screen shows less: no folder pane under 47 columns, the
+  preview below when there is no room at the right.
   A screen with fewer than 10 lines for the index has no preview.`
 
 const helpViewer = `HELP FOR THE MESSAGE TEXT

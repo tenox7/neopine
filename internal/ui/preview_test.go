@@ -68,8 +68,8 @@ func TestPreviewOff(t *testing.T) {
 func TestPreviewPane(t *testing.T) {
 	ta, s := previewApp(t, "")
 	a := ta.a
-	h := a.h - 4 // 26 rows: 10 for the list, 1 line, 15 for the preview
-	if s.height != 10 || s.pvRows != 15 || s.height+1+s.pvRows != h {
+	h := a.h - 4 // 26 rows: 10 for the list, a line, the bar, 14 for the preview
+	if s.height != 10 || s.pvRows != 14 || s.height+2+s.pvRows != h {
 		t.Fatalf("rows: list %d, preview %d of %d", s.height, s.pvRows, h)
 	}
 	uid := ta.subjectAt("COBOL code review")
@@ -80,10 +80,13 @@ func TestPreviewPane(t *testing.T) {
 	if !strings.Contains(lines[0], "Welcome to NeoPine") || !strings.Contains(lines[7], "COBOL code review") {
 		t.Errorf("the list:\n%s", strings.Join(lines[:10], "\n"))
 	}
-	if !strings.HasPrefix(lines[10], "  Re: COBOL code review") {
+	if lines[10] != strings.Repeat("─", a.w) {
 		t.Errorf("the line between: %q", lines[10])
 	}
-	text := strings.Join(lines[11:], "\n")
+	if !strings.HasPrefix(lines[11], "  Re: COBOL code review") {
+		t.Errorf("the bar of the preview: %q", lines[11])
+	}
+	text := strings.Join(lines[12:], "\n")
 	if !strings.Contains(text, "Three things before Friday") {
 		t.Errorf("the preview:\n%s", text)
 	}
@@ -237,8 +240,8 @@ func TestPreviewKeys(t *testing.T) {
 	if s.pv.top != s.pvRows-1 || a.folder.cur != cur {
 		t.Fatalf("Space: preview at line %d, cursor at %d", s.pv.top, a.folder.cur)
 	}
-	if rule := ta.screen()[10]; !strings.Contains(rule, "%") {
-		t.Errorf("no position in the line between: %q", rule)
+	if rule := ta.screen()[11]; !strings.Contains(rule, "%") {
+		t.Errorf("no position in the bar of the preview: %q", rule)
 	}
 	ta.key("-")
 	if s.pv.top != 0 {
@@ -298,10 +301,12 @@ func TestPreviewMouse(t *testing.T) {
 	if s.pv.top != 0 {
 		t.Fatalf("wheel up: %d", s.pv.top)
 	}
-	// The line between does nothing.
-	ta.run(s.Mouse(a, MouseEvent{Y: s.height, Kind: MouseClick}))
-	if a.folder.cur != cur {
-		t.Fatal("a click on the line between moved the cursor")
+	// The line between, and the bar of the preview, do nothing.
+	for _, y := range []int{s.height, s.height + 1} {
+		ta.run(s.Mouse(a, MouseEvent{Y: y, Kind: MouseClick}))
+		if a.folder.cur != cur {
+			t.Fatalf("a click on row %d (the line between, the bar) moved the cursor", y)
+		}
 	}
 	// A click in the list selects.
 	ta.run(s.Mouse(a, MouseEvent{Y: 2, Kind: MouseClick}))
@@ -318,7 +323,7 @@ func TestPreviewMouse(t *testing.T) {
 	for row, spans := range s.pv.links {
 		if len(spans) > 0 && row >= s.pv.top && row < s.pv.top+s.pvRows {
 			a.cfg.General.BrowserCommand = "true"
-			cmd := s.Mouse(a, MouseEvent{X: spans[0].x0, Y: s.height + 1 + row - s.pv.top, Kind: MouseClick})
+			cmd := s.Mouse(a, MouseEvent{X: spans[0].x0, Y: s.lay.py + row - s.pv.top, Kind: MouseClick})
 			opened = cmd != nil && strings.Contains(a.status, "Opening ")
 			break
 		}
@@ -404,8 +409,8 @@ func TestPreviewSizes(t *testing.T) {
 			if want := body >= previewMinRows; (s.pvRows > 0) != want {
 				t.Fatalf("%v: %d rows for the body, preview rows %d", size, body, s.pvRows)
 			}
-			if s.pvRows > 0 && (s.height < 4 || s.height+1+s.pvRows != body) {
-				t.Fatalf("%v: list %d + 1 + preview %d is not %d", size, s.height, s.pvRows, body)
+			if s.pvRows > 0 && (s.height < 4 || s.height+2+s.pvRows != body) {
+				t.Fatalf("%v: list %d + 2 + preview %d is not %d", size, s.height, s.pvRows, body)
 			}
 		}
 	}
@@ -465,7 +470,7 @@ func TestPreviewToggle(t *testing.T) {
 	if s.pvRows == 0 || s.pv == nil || s.pv.c == nil || !strings.Contains(a.status, "Preview on") {
 		t.Fatalf("after =: %d rows, preview %v, status %q", s.pvRows, s.pv, a.status)
 	}
-	if !strings.HasPrefix(ta.screen()[s.height], "  Terminal Times") {
+	if lines := ta.screen(); !strings.HasPrefix(lines[s.height], "────") || !strings.HasPrefix(lines[s.height+1], "  Terminal Times") {
 		t.Errorf("no preview on the screen:\n%s", strings.Join(ta.screen(), "\n"))
 	}
 	if saved, err := config.Load(""); err != nil || !config.Bool(saved.General.Preview, false) {

@@ -91,6 +91,14 @@ func monkey(t *testing.T, seed uint64, steps int) {
 	if seed%3 == 0 {
 		general += "preview = true\n"
 	}
+	// Some with the folder pane, some with the preview at the right. The
+	// monkey also presses the keys that change the panes (= \ ~).
+	if seed%4 == 1 || seed%4 == 2 {
+		general += "folder_pane = true\n"
+	}
+	if seed%4 >= 2 {
+		general += "preview_side = \"right\"\n"
+	}
 	m.start(general)
 	m.ids, m.acct = m.storeIDs(), m.acctName()
 	if len(m.ids) == 0 {
@@ -206,9 +214,26 @@ func (m *monkeyRun) event() {
 		msg = tea.WindowSizeMsg{Width: w, Height: h}
 	case n < 95:
 		mo := tea.Mouse{X: r.IntN(max(1, m.ta.a.w+5)), Y: r.IntN(max(1, m.ta.a.h+5)), Button: tea.MouseLeft}
-		if r.IntN(2) == 0 {
+		if s, ok := m.ta.a.top().(*IndexScreen); ok && r.IntN(2) == 0 {
+			// On a line between two panes: the mouse can move it.
+			switch l := s.lay; r.IntN(3) {
+			case 0:
+				mo.X = l.fw
+			case 1:
+				mo.X = l.lx + l.lw
+			default:
+				mo.Y = l.lrows + 1 + r.IntN(2)
+			}
+		}
+		switch r.IntN(6) {
+		case 0, 1:
 			msg = tea.MouseClickMsg(mo)
-		} else {
+		case 2, 3:
+			mo.X, mo.Y = r.IntN(max(1, m.ta.a.w+5)), r.IntN(max(1, m.ta.a.h+5))
+			msg = tea.MouseMotionMsg(mo)
+		case 4:
+			msg = tea.MouseReleaseMsg(mo)
+		default:
 			mo.Button = tea.MouseWheelDown
 			if r.IntN(2) == 0 {
 				mo.Button = tea.MouseWheelUp

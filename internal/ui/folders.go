@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -29,6 +30,12 @@ type FolderList struct {
 	pick   func(a *App, name string) tea.Cmd
 	asked  map[string]bool // STATUS requested
 	counts map[string]mail.Folder
+
+	// The folder pane of the index (panes.go).
+	pane    bool      // it is the pane: narrow lines, only the keys that move
+	shown   int       // the row that was put on the screen last: the wheel may scroll it away
+	askedAt time.Time // when the counts were asked last
+	stale   bool      // the counts may be old: ask again
 }
 
 func newFolderList(_ bool) *FolderList {
@@ -97,6 +104,7 @@ func (s *FolderList) rebuild(a *App) {
 	if s.sel < 0 {
 		s.sel = s.next(0, 1)
 	}
+	s.shown = -1
 }
 
 // next finds the next selectable row from i in direction d.
@@ -271,6 +279,12 @@ func (s *FolderList) rename(a *App) tea.Cmd {
 func (s *FolderList) Update(a *App, m tea.Msg) tea.Cmd {
 	switch m := m.(type) {
 	case foldersMsg:
+		// Counts that come with the list are newer than the ones kept.
+		for _, f := range m.folders {
+			if m.err == nil && f.Messages >= 0 {
+				delete(s.counts, key(m.acct, f.Name))
+			}
+		}
 		s.rebuild(a)
 	case folderStatusMsg:
 		if m.err == nil {
@@ -312,7 +326,8 @@ func (s *FolderList) Fetch(a *App) tea.Cmd {
 	if s.h == 0 {
 		s.h = max(1, a.h-5)
 	}
-	s.scroll()
+	s.settle()
+	s.refresh()
 	var cmds []tea.Cmd
 	for i := s.top; i < min(len(s.rows), s.top+s.h); i++ {
 		r := s.rows[i]
@@ -321,6 +336,7 @@ func (s *FolderList) Fetch(a *App) tea.Cmd {
 			continue
 		}
 		s.asked[k] = true
+		s.askedAt = time.Now()
 		ac, name := r.acct, r.folder.Name
 		cmds = append(cmds, func() tea.Msg {
 			ctx, cancel := ctxT()

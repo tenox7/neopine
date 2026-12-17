@@ -93,6 +93,10 @@ type App struct {
 	lastMove  *move                // the last move the server did, for U after it
 	reloadSeq int                  // counts folder opens
 	reloadMin int                  // reloads older than this may show moved mail: dropped
+	opening   *opening             // the folder the user asked for last, while it opens
+	openSeq   int                  // reloadSeq of that open: the answer to an older one is dropped
+
+	drag dragger // the screen whose line between two panes follows the mouse
 
 	// The backup that runs, or the last one of this session: backup.go.
 	backup *backupJob
@@ -352,6 +356,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.handleMouse(m.Mouse(), false)
 	case tea.MouseWheelMsg:
 		return a.handleMouse(m.Mouse(), true)
+	case tea.MouseMotionMsg:
+		a.dragMouse(m.Mouse(), false)
+		return nil
+	case tea.MouseReleaseMsg:
+		a.dragMouse(m.Mouse(), true)
+		return nil
 	case tea.PasteMsg:
 		if a.prompt != nil && a.prompt.Input != nil {
 			a.prompt.Input.Insert(m.Content)
@@ -583,6 +593,12 @@ func (a *App) handleMouse(mm tea.Mouse, wheel bool) tea.Cmd {
 	if mm.Button != tea.MouseLeft && mm.Button != tea.MouseRight {
 		return nil
 	}
+	if d := a.drag; d != nil {
+		// A button went down while a line still follows the mouse: the
+		// terminal did not tell that the button went up. That drag is over.
+		a.drag = nil
+		d.DragEnd(a)
+	}
 	kind := a.clicks.click(x, y)
 	if mm.Button == tea.MouseRight {
 		kind = MouseRightClick
@@ -615,9 +631,42 @@ func (a *App) handleMouse(mm tea.Mouse, wheel bool) tea.Cmd {
 		if a.prompt != nil {
 			return nil
 		}
+		if d, ok := a.top().(dragger); ok && mm.Button == tea.MouseLeft && d.DragStart(a, x, y-1, kind == MouseDouble) {
+			a.drag = d // the mouse has a line between two panes
+			return nil
+		}
 		return a.top().Mouse(a, MouseEvent{X: x, Y: y - 1, Kind: kind})
 	}
 	return nil
+}
+
+// dragger is a screen with lines that the mouse can move: the lines
+// between the panes of the index.
+type dragger interface {
+	// DragStart: the left button went down at x, y of the body. It
+	// tells if a line is there. double: the second of two quick clicks.
+	DragStart(a *App, x, y int, double bool) bool
+	Drag(a *App, x, y int) // the mouse moved with the button down
+	DragEnd(a *App)        // the button went up
+}
+
+// dragMouse gives the moves of the mouse, and the end of them, to the
+// screen whose line the mouse took.
+func (a *App) dragMouse(mm tea.Mouse, end bool) {
+	d := a.drag
+	if d == nil {
+		return
+	}
+	if !a.mouse || a.prompt != nil || a.top() != d.(Screen) {
+		a.drag = nil // another screen, or a question, came on top
+		d.DragEnd(a)
+		return
+	}
+	d.Drag(a, mm.X, mm.Y-1)
+	if end {
+		a.drag = nil
+		d.DragEnd(a)
+	}
 }
 
 // --- view ---

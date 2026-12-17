@@ -80,7 +80,23 @@ type General struct {
 	BackupFormat string `toml:"backup_format"`
 	// Preview: the index shows the text of the selected message below
 	// the list (a preview pane). Default off.
-	Preview       *bool  `toml:"preview"`
+	Preview *bool `toml:"preview"`
+	// PreviewSide: where the preview is: "below" the list of messages
+	// (default), or at its "right" (three columns, with two lines for a
+	// message). The ~ key in the index changes it.
+	PreviewSide string `toml:"preview_side"`
+	// FolderPane: the index shows the folders in a column at the left.
+	// Default off. The \ key in the index changes it.
+	FolderPane *bool `toml:"folder_pane"`
+	// FolderWidth, ListWidth, ListRows: the sizes of the panes of the
+	// index. The mouse sets them: it moves the lines between the panes.
+	// 0 (default) = NeoPine chooses. FolderWidth: the columns of the
+	// folder pane. ListWidth: the columns of the list of messages with
+	// the preview at its right. ListRows: the rows of the list with the
+	// preview below it.
+	FolderWidth   int    `toml:"folder_width"`
+	ListWidth     int    `toml:"list_width"`
+	ListRows      int    `toml:"list_rows"`
 	DateFormat    string `toml:"date_format"`    // index date format, Go layout
 	SortOrder     string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
 	InitialScreen string `toml:"initial_screen"` // main | index | folders

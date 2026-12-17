@@ -7,13 +7,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
 )
 
 // The preview pane (preview = true in the config): the index shows the
-// text of the selected message below the list. It is a ViewerScreen in
+// text of the selected message below the list, or at its right
+// (panes.go has the places of the panes). It is a ViewerScreen in
 // preview mode: the text only, no pictures (a picture on the web would
 // tell its sender that the mail was read, for each line the cursor
 // passes).
@@ -36,36 +36,6 @@ type previewTickMsg struct {
 	seq  int
 	uid  mail.UID
 	read bool
-}
-
-// split divides the rows of the screen: the list, one line between, and
-// the preview. pane = 0: no preview.
-func (s *IndexScreen) split(a *App, h int) (list, pane int) {
-	f := a.folder
-	if !config.Bool(a.cfg.General.Preview, false) || h < previewMinRows || f == nil || f.Count() == 0 {
-		return h, 0
-	}
-	list = max(4, h*4/10)
-	return list, h - list - 1
-}
-
-// togglePreview turns the preview pane on or off (the = key), and keeps
-// the choice in the config.
-func (s *IndexScreen) togglePreview(a *App) {
-	on := !config.Bool(a.cfg.General.Preview, false)
-	a.cfg.General.Preview = &on
-	if err := a.cfg.Save(); err != nil {
-		a.Error("Cannot save the config: %v", err)
-		return
-	}
-	switch {
-	case !on:
-		a.Status("Preview off")
-	case a.h-4 < previewMinRows:
-		a.Status("Preview on. This screen is too small for it: it needs %d lines", previewMinRows+4)
-	default:
-		a.Status("Preview on: Space and - page its text, = turns it off")
-	}
 }
 
 // syncPreview makes the preview show the message under the cursor.
@@ -102,6 +72,13 @@ func (s *IndexScreen) readLater(a *App, seq int, uid mail.UID) tea.Cmd {
 
 // Update gets the message the preview asked for, and the ticks.
 func (s *IndexScreen) Update(a *App, m tea.Msg) tea.Cmd {
+	if s.fl != nil {
+		switch m.(type) {
+		case foldersMsg, checkTickMsg:
+			s.fl.stale = true // new mail, or mail that moved: the counts
+		}
+		s.fl.Update(a, m)
+	}
 	if s.pv == nil {
 		return nil
 	}

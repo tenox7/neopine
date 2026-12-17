@@ -494,7 +494,7 @@ func TestDividerColors(t *testing.T) {
 	a.setColor("divider_bg", "#0a0b0c")
 	a.View()
 	lines := s.View(a, a.w, a.h-4)
-	bar := lines[s.height]
+	bar := lines[s.lay.py-1]
 	if !strings.Contains(bar, "48;2;10;11;12") || ansi.StringWidth(bar) != a.w {
 		t.Errorf("the divider on the screen: %q (%d columns of %d)", bar, ansi.StringWidth(bar), a.w)
 	}
@@ -502,7 +502,7 @@ func TestDividerColors(t *testing.T) {
 		t.Errorf("the divider is a thin line: %q", ansi.Strip(bar))
 	}
 	// Kolor lists it.
-	if i := itemIndex(t, "divider"); ColorItems[i-1].Label != "Preview: divider line" {
+	if i := itemIndex(t, "divider"); ColorItems[i-1].Label != "Preview: bar above text" {
 		t.Errorf("label: %q", ColorItems[i-1].Label)
 	}
 }

@@ -312,9 +312,27 @@ var options = []option{
 	{name: "cache", desc: "keep IMAP mail on disk: faster start, offline reading (takes effect at restart)", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.Cache, true) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.Cache, v) }},
-	{name: "preview", desc: "the index shows the text of the selected message below the list (the = key in the index does the same)", choices: []string{"true", "false"},
+	{name: "preview", desc: "the index shows the text of the selected message (the = key in the index does the same)", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.Preview, false) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.Preview, v) }},
+	{name: "preview-side", desc: "where the preview is: below the list of messages, or at its right (the ~ key in the index does the same)", choices: []string{"below", "right"},
+		get: func(c *config.Config) string {
+			if c.General.PreviewSide == "right" {
+				return "right"
+			}
+			return "below"
+		},
+		set: func(c *config.Config, v string) error {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v != "below" && v != "right" {
+				return fmt.Errorf("want below or right")
+			}
+			c.General.PreviewSide = v
+			return nil
+		}},
+	{name: "folder-pane", desc: "the index shows the folders in a column at the left (the \\ key in the index does the same)", choices: []string{"true", "false"},
+		get: func(c *config.Config) string { return boolStr(c.General.FolderPane, false) },
+		set: func(c *config.Config, v string) error { return setBool(&c.General.FolderPane, v) }},
 	{name: "confirm-quit", desc: "ask before quitting", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.ConfirmQuit, true) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.ConfirmQuit, v) }},

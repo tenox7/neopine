@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
@@ -21,6 +22,19 @@ type IndexScreen struct {
 	pv     *ViewerScreen // the message under the cursor; nil = none
 	pvRows int           // rows of the preview; 0 = no preview
 	pvSeq  int           // counts the messages the preview showed: older ticks do nothing
+
+	// The panes (panes.go).
+	lay       paneLayout  // where the panes are on the screen
+	fl        *FolderList // the folder pane; nil = none
+	inFolders bool        // the keys go to the folder pane
+	drag      paneDrag    // the line between two panes that follows the mouse now
+	dragMoved bool        // the mouse moved it: the new size is saved when the button goes up
+	dragOff   int         // rows from the line to the place the mouse took it
+
+	// The last step to another folder with [ or ] (stepFolder).
+	stepFrom *Folder  // the folder that was open then
+	stepAcct *Account // the folder that was asked for
+	stepName string
 }
 
 func newIndex() *IndexScreen { return &IndexScreen{} }
@@ -51,6 +65,9 @@ func (s *IndexScreen) Info(a *App) string {
 }
 
 func (s *IndexScreen) Keys(a *App) []Key {
+	if s.inFolders {
+		return folderPaneKeys()
+	}
 	keys := []Key{
 		K("?", "Help"), K("<", "FldrList"), K(">", "ViewMsg"), K("P", "PrevMsg"),
 		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
@@ -58,7 +75,8 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("M", "Main Menu"), K("C", "Compose"), K("S", "Save"), K("X", "Expunge"),
 		K("*", "Flag"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
 		K("T", "TakeAddr"), K("E", "Export"), K("|", "Pipe"), K("G", "GotoFldr"),
-		K("Tab", "NextNew"), K("=", "Preview"), K("Q", "Quit"),
+		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
+		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"), K("Q", "Quit"),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -75,10 +93,13 @@ func (s *IndexScreen) move(a *App, to int) {
 	f.cur = min(max(0, to), f.Count()-1)
 }
 
-func (s *IndexScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, bool) {
 	f := a.folder
 	if f == nil {
 		return nil, false
+	}
+	if s.inFolders && s.fl != nil {
+		return s.folderKey(a, k, m)
 	}
 	page := max(1, s.height-1)
 	if s.previewKey(a, k) {
@@ -118,8 +139,17 @@ func (s *IndexScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, b
 		}
 		return a.viewMessage(f.cur), true
 	case "<", ",", "left", "esc":
+		if s.lay.fw > 0 && s.fl != nil {
+			// The folders are on the screen: the keys go to them.
+			s.inFolders = true
+			break
+		}
 		a.Pop()
 		a.Push(newFolderList(false))
+	case "[", "{":
+		return s.stepFolder(a, -1), true
+	case "]", "}":
+		return s.stepFolder(a, 1), true
 	case "d", "delete":
 		return a.deleteMsgs(f, f.Targets(), true), true
 	case "u":
@@ -165,6 +195,10 @@ func (s *IndexScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, b
 		return a.sortPrompt(f), true
 	case "=":
 		s.togglePreview(a)
+	case "\\":
+		s.toggleFolders(a)
+	case "~":
+		s.toggleSide(a)
 	case "ctrl+r":
 		if f.acct.Offline {
 			a.Status("Trying %s again...", f.acct.Name())
@@ -185,18 +219,30 @@ func (s *IndexScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 	if f == nil {
 		return nil
 	}
-	if s.pvRows > 0 && ev.Y >= s.height {
-		// In the preview: the wheel scrolls its text, a click opens a
-		// link. The line between the two does nothing.
-		if s.pv == nil || ev.Y == s.height {
+	l := s.lay
+	if l.fw > 0 {
+		// The folder pane, and the line at its right.
+		if ev.X < l.fw {
+			return s.folderMouse(a, ev)
+		}
+		if ev.X == l.fw {
 			return nil
 		}
-		ev.Y -= s.height + 1
+	}
+	ev.X -= l.lx
+	if l.ph > 0 && (l.side && ev.X >= l.lw || !l.side && ev.Y >= l.lrows) {
+		// In the preview: the wheel scrolls its text, a click opens a
+		// link. Its bar, and the line at its left, do nothing.
+		ev.X, ev.Y = ev.X+l.lx-l.px, ev.Y-l.py
+		if s.pv == nil || ev.Y < 0 || ev.X < 0 {
+			return nil
+		}
 		return s.pv.Mouse(a, ev)
 	}
+	per := max(1, l.per) // rows of one message
 	switch ev.Kind {
 	case MouseWheelUp:
-		s.top = max(0, s.top-3)
+		s.top = max(0, s.top-(4-per))
 		if f.cur >= s.top+s.height {
 			f.cur = s.top + s.height - 1
 		}
@@ -204,15 +250,16 @@ func (s *IndexScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 			s.move(a, s.top)
 		}
 	case MouseWheelDown:
-		s.top = min(max(0, f.Count()-s.height), s.top+3)
+		s.top = min(max(0, f.Count()-s.height), s.top+(4-per))
 		if f.cur < s.top {
 			s.move(a, s.top)
 		}
 	case MouseClick, MouseDouble, MouseRightClick:
-		i := s.top + ev.Y
-		if i >= f.Count() {
+		i := s.top + ev.Y/per
+		if i >= f.Count() || ev.Y >= s.height*per {
 			return nil
 		}
+		s.inFolders = false // the keys go where the click was
 		s.move(a, i)
 		if ev.Kind == MouseDouble {
 			return a.viewMessage(i)
@@ -235,9 +282,9 @@ func (s *IndexScreen) Fetch(a *App) tea.Cmd {
 	if f == nil {
 		return nil
 	}
-	// The rows as the next View has them: the = key and a new screen size
-	// change the split before anything is drawn.
-	s.height, s.pvRows = s.split(a, max(1, a.h-4))
+	// The panes as the next View has them: the keys that change them and
+	// a new screen size come before anything is drawn.
+	s.setLayout(a, a.w, max(1, a.h-4))
 	s.scroll(f)
 	var uids []mail.UID
 	if f.needsAll() && !f.sorted {
@@ -245,10 +292,7 @@ func (s *IndexScreen) Fetch(a *App) tea.Cmd {
 	} else {
 		uids = f.Need(s.top-s.height, s.top+2*s.height)
 	}
-	cmds := []tea.Cmd{s.syncPreview(a)}
-	if len(uids) == 0 {
-		return cmds[0]
-	}
+	cmds := []tea.Cmd{s.syncPreview(a), s.syncFolders(a)}
 	for len(uids) > 0 {
 		n := min(500, len(uids))
 		cmds = append(cmds, a.envelopesCmd(f, uids[:n]))
@@ -273,47 +317,51 @@ func (s *IndexScreen) scroll(f *Folder) {
 
 func (s *IndexScreen) View(a *App, w, h int) []string {
 	f := a.folder
-	total := h
-	h, s.pvRows = s.split(a, h)
-	s.height = h
+	l := s.setLayout(a, w, h)
 	if f == nil {
 		return []string{"", "  No folder is open."}
 	}
+	list := s.listLines(a, f, l)
+	if l.fw == 0 && l.ph == 0 {
+		return list
+	}
+	return s.panes(a, l, list, h)
+}
+
+// listLines draws the list of messages in its pane.
+func (s *IndexScreen) listLines(a *App, f *Folder, l paneLayout) []string {
 	if f.Count() == 0 {
-		return []string{"", "", centered(a.th.T(fmt.Sprintf("[Folder %q is empty]", f.name)), w)}
+		return []string{"", "", centered(a.th.T(fmt.Sprintf("[Folder %q is empty]", f.name)), l.lw)}
 	}
 	s.scroll(f)
-	lines := make([]string, 0, h)
-	for i := s.top; i < min(f.Count(), s.top+h); i++ {
-		lines = append(lines, indexLine(a, f, i, w, i == f.cur))
+	// The bar of the selected message is weaker while the keys go to the
+	// folder pane.
+	sel := &a.th.Selected
+	if s.inFolders {
+		sel = &a.th.SelectedOff
 	}
-	if s.pvRows > 0 {
-		for len(lines) < h {
-			lines = append(lines, "")
+	lines := make([]string, 0, l.lrows)
+	for i := s.top; i < min(f.Count(), s.top+s.height); i++ {
+		var st *lipgloss.Style
+		if i == f.cur {
+			st = sel
 		}
-		// The text first: the line above it tells how far it is scrolled.
-		text := s.previewLines(a, w, total-h-1)
-		lines = append(lines, s.previewRule(a, w))
-		lines = append(lines, text...)
+		if l.per == 2 {
+			lines = append(lines, indexLines2(a, f, i, l.lw, st)...)
+		} else {
+			lines = append(lines, indexLine(a, f, i, l.lw, st))
+		}
 	}
 	return lines
 }
 
-// indexLine formats one index line: status, number, date, from, size,
-// subject (Pine's default index format).
-func indexLine(a *App, f *Folder, i, w int, selected bool) string {
+// indexMarks gives the four marks at the start of an index line.
+func indexMarks(a *App, f *Folder, uid mail.UID, e *mail.Envelope, fl mail.Flags) (mark, toMe, status, flag string) {
 	th := a.th
-	uid := f.UIDAt(i)
-	e := f.EnvAt(i)
-	fl := f.Flags(uid)
-	numw := len(fmt.Sprint(f.Count()))
-
-	mark := " "
+	mark, toMe, status, flag = " ", " ", " ", " "
 	if f.marked[uid] {
 		mark = th.Icons.Marked
 	}
-	toMe := " "
-	status := " "
 	switch {
 	case fl.Has(mail.FlagDeleted):
 		status = th.Icons.Deleted
@@ -324,18 +372,90 @@ func indexLine(a *App, f *Folder, i, w int, selected bool) string {
 	case fl.Has(mail.FlagForwarded):
 		status = th.Icons.Forwarded
 	}
-	flag := " "
 	if fl.Has(mail.FlagFlagged) {
 		flag = th.Icons.Flagged
 	}
 	if e != nil && isToMe(a, e) {
 		toMe = th.Icons.ToMe
 	}
+	return mark, toMe, status, flag
+}
+
+// indexLines2 formats a message in two lines, for the narrow list beside
+// the preview: the marks, the sender and the date, then the subject.
+func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
+	th := a.th
+	uid := f.UIDAt(i)
+	e := f.EnvAt(i)
+	fl := f.Flags(uid)
+	mark, toMe, status, flag := indexMarks(a, f, uid, e, fl)
+	marks := mark + toMe + status + flag
+	if e == nil {
+		if sel != nil {
+			return []string{sel.Render(msg.Pad(marks+" ...", w)), sel.Render(msg.Pad("", w))}
+		}
+		return []string{marks + " " + th.Dim.Render("..."), ""}
+	}
+	from := e.FromDisplay()
+	if f.role == mail.RoleSent || f.role == mail.RoleDrafts || isFromMe(a, e) {
+		if len(e.To) > 0 {
+			from = "To: " + e.To[0].Display()
+		}
+	}
+	from = msg.Pad(th.T(from), max(1, w-4-1-1-7-1))
+	date := msg.PadLeft(indexDate(a, e.Date), 7)
+	subj := th.T(e.Subject)
+	if subj == "" {
+		subj = "(no subject)"
+	}
+	if e.Attachment {
+		subj = th.Icons.Attach + " " + subj
+	}
+	subj = msg.Truncate(subj, max(0, w-6), th.Icons.More)
+	if sel != nil {
+		return []string{
+			sel.Render(msg.Pad(marks+" "+from+" "+date, w)),
+			sel.Render(msg.Pad("     "+subj, w)),
+		}
+	}
+	base := th.Normal
+	switch {
+	case fl.Has(mail.FlagDeleted):
+		base = th.Deleted
+	case !fl.Has(mail.FlagSeen):
+		base = th.Unseen
+	}
+	st := status
+	if status == th.Icons.New {
+		st = th.Accent.Render(status)
+	}
+	fg := flag
+	if flag != " " {
+		fg = th.Flagged.Render(flag)
+	}
+	return []string{
+		mark + toMe + st + fg + " " + base.Render(from) + " " + th.Dim.Render(date),
+		"     " + base.Render(subj),
+	}
+}
+
+// indexLine formats one index line: status, number, date, from, size,
+// subject (Pine's default index format).
+func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
+	th := a.th
+	uid := f.UIDAt(i)
+	e := f.EnvAt(i)
+	fl := f.Flags(uid)
+	numw := len(fmt.Sprint(f.Count()))
+	mark, toMe, status, flag := indexMarks(a, f, uid, e, fl)
 	num := msg.PadLeft(fmt.Sprint(i+1), numw)
 
 	if e == nil {
 		line := fmt.Sprintf("%s%s%s%s %s   %s", mark, toMe, status, flag, num, th.Dim.Render("..."))
-		return styleRow(th, line, w, selected)
+		if sel != nil {
+			return sel.Render(msg.Pad(line, w))
+		}
+		return line
 	}
 	date := indexDate(a, e.Date)
 	size := "(" + humanSize(e.Size) + ")"
@@ -365,9 +485,9 @@ func indexLine(a *App, f *Folder, i, w int, selected bool) string {
 	case !fl.Has(mail.FlagSeen):
 		base = th.Unseen
 	}
-	if selected {
+	if sel != nil {
 		plain := fmt.Sprintf("%s%s%s%s %s %s %s %s %s", mark, toMe, status, flag, num, msg.Pad(date, 7), from, msg.PadLeft(size, 7), subj)
-		return th.Selected.Render(msg.Pad(plain, w))
+		return sel.Render(msg.Pad(plain, w))
 	}
 	st := status
 	if status == th.Icons.New {
@@ -379,13 +499,6 @@ func indexLine(a *App, f *Folder, i, w int, selected bool) string {
 	}
 	line := mark + toMe + st + fg + " " + th.Dim.Render(num) + " " + th.Dim.Render(msg.Pad(date, 7)) + " " +
 		base.Render(from) + " " + th.Dim.Render(msg.PadLeft(size, 7)) + " " + base.Render(subj)
-	return line
-}
-
-func styleRow(th *Theme, line string, w int, selected bool) string {
-	if selected {
-		return th.Selected.Render(msg.Pad(line, w))
-	}
 	return line
 }
 

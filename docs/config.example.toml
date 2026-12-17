@@ -13,7 +13,12 @@ web_images = "always"       # pictures of HTML mail on the web: always | ask (Y 
 # browser = "open -a Safari"         # opens web links (default: open, xdg-open)
 charset = "auto"            # auto (the locale) | utf-8 | ascii | latin1 | iso-8859-2 | koi8-r | cp437...
 html = "prefer-text"        # text | prefer-text | prefer-html
-preview = false             # true: the index shows the text of the selected message below the list. The = key in the index changes it
+preview = false             # true: the index shows the text of the selected message. The = key in the index changes it
+preview_side = "below"      # below | right: the preview is below the list of messages, or at its right. The ~ key changes it
+folder_pane = false         # true: the index shows the folders in a column at the left. The \ key changes it
+folder_width = 0            # columns of the folder pane. 0 = NeoPine chooses. The mouse sets these three: it moves the lines between the panes
+list_width = 0              # columns of the list of messages with the preview at its right. 0 = NeoPine chooses
+list_rows = 0               # rows of the list of messages with the preview below it. 0 = NeoPine chooses
 fill_column = 72
 check_interval = 120        # seconds
 # What D (delete) does. Nothing is removed for good without a question.
@@ -44,9 +49,10 @@ cache = true                # keep IMAP mail on disk: fast start, offline readin
 # bright-white, default = the terminal's own), a number 0-255, or "#rrggbb".
 # [theme]
 # title_fg = "white"          # title bar; also title_info_fg (folder name at the right)
-# divider_bg = "#3d59a1"      # the line between the index and the preview (= key); as the title bar when not set
+# divider_bg = "#3d59a1"      # the bar above the text of the preview (= key); as the title bar when not set
 # title_bg = "#3d59a1"
 # select_bg = "blue"          # selected line; select_fg
+# select_off_bg = "#292e42"   # selected line of the pane the keys are not in (folder pane); select_off_fg
 # header_fg = "#005f87"       # header names in a message; header_value_fg
 # link_fg = "blue"
 # quote1_fg = "green"         # quoted text: quote1 to quote4
