@@ -290,15 +290,30 @@ func TestFolderPaneMouse(t *testing.T) {
 	if s.fl.top != 0 {
 		t.Fatalf("the wheel up: %d", s.fl.top)
 	}
-	// The wheel over the list moves the list.
+	// The wheel over the list moves the selected line, and the list
+	// follows it.
 	ta.msg(tea.WindowSizeMsg{Width: 100, Height: 30})
 	ta.run(a.openCmd(ta.ac, "INBOX", false, true))
 	ta.msg(tea.WindowSizeMsg{Width: 100, Height: 10})
 	ta.key("home")
 	a.View()
 	s.Mouse(a, MouseEvent{X: s.lay.lx + 2, Y: 2, Kind: MouseWheelDown})
-	if s.top != 3 || s.fl.top != 0 {
-		t.Fatalf("the wheel over the list: list %d, pane %d", s.top, s.fl.top)
+	if a.folder.cur != 1 || s.fl.top != 0 {
+		t.Fatalf("the wheel over the list: cursor %d, pane %d", a.folder.cur, s.fl.top)
+	}
+	for range a.folder.Count() + 3 {
+		s.Mouse(a, MouseEvent{X: s.lay.lx + 2, Y: 2, Kind: MouseWheelDown})
+		a.View()
+	}
+	if last := a.folder.Count() - 1; a.folder.cur != last || s.top+s.height <= last {
+		t.Fatalf("the wheel to the end: cursor %d of %d, list from %d, %d rows", a.folder.cur, last, s.top, s.height)
+	}
+	for range a.folder.Count() + 3 {
+		s.Mouse(a, MouseEvent{X: s.lay.lx + 2, Y: 2, Kind: MouseWheelUp})
+		a.View()
+	}
+	if a.folder.cur != 0 || s.top != 0 {
+		t.Fatalf("the wheel to the start: cursor %d, list from %d", a.folder.cur, s.top)
 	}
 }
 

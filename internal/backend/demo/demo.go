@@ -4,12 +4,7 @@
 package demo
 
 import (
-	"bytes"
 	"context"
-	"image"
-	"image/color"
-	"image/png"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -378,33 +373,4 @@ func (d *sender) Send(ctx context.Context, from string, rcpts []string, raw []by
 		}
 	}
 	return nil
-}
-
-// SampleImage is a PNG used by the sample mail, to try inline images.
-func SampleImage() []byte {
-	const w, h = 240, 160
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			fx, fy := float64(x)/w, float64(y)/h
-			// A sunset over the sea: sky gradient, sun, waves.
-			r := uint8(255 * (0.9 - 0.4*fy))
-			g := uint8(255 * (0.45 + 0.3*fy*fy))
-			b := uint8(255 * (0.35 + 0.5*fy))
-			dx, dy := fx-0.5, fy-0.55
-			if dx*dx*2.25+dy*dy < 0.03 {
-				r, g, b = 255, 214, 90
-			}
-			if fy > 0.6 {
-				wave := math.Sin(fx*40+fy*90) * 0.5
-				r = uint8(30 + 40*wave + 60*(1-fy))
-				g = uint8(70 + 30*wave)
-				b = uint8(140 + 40*wave)
-			}
-			img.Set(x, y, color.RGBA{r, g, b, 255})
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
 }

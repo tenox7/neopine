@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -58,13 +59,7 @@ func seed(s *Store, me string) {
 		s.add("Lists/alpine-info", raw2, mail.NewFlags(mail.FlagSeen), d.Date)
 	}
 
-	put("INBOX", &msg.Draft{
-		From: addr("Ada Lovelace", "ada@engine.example"), To: []mail.Address{you},
-		Subject: "Photo from the coast 🌅", Date: ago(5 * day),
-		Body: "Hi,\n\nHere is the photo I promised. Press V in the viewer to see the\nattachment list, then Enter on the image. On a terminal with sixel,\nkitty or iTerm graphics it shows right in the terminal.\n\nAda\n",
-		Attachments: []msg.Attachment{{Name: "sunset.png", Type: "image/png", Data: SampleImage()},
-			{Name: "notes.txt", Type: "text/plain", Data: []byte("Tide tables\n-----------\nHigh: 06:12, 18:40\nLow:  00:05, 12:27\n")}},
-	}, mail.FlagAnswered, mail.FlagSeen)
+	s.add("INBOX", []byte(coastRaw(ago(5*day), me)), mail.NewFlags(mail.FlagAnswered, mail.FlagSeen), ago(5*day))
 
 	s.add("INBOX", []byte(newsletterRaw(ago(3*day), me)), nil, time.Time{})
 	s.add("INBOX", []byte(latin2Raw(ago(2*day), me)), nil, time.Time{})
@@ -133,7 +128,8 @@ terminal can do:
 
   * UTF-8 everywhere, emoji, colors and themes
   * the mouse: click a message, a key in the menu, scroll with the wheel
-  * images in the terminal (sixel, kitty, iTerm), see "Photo from the coast"
+  * pictures in the text of a message, see "Photo from the coast" and
+    "Terminal Times" (real ones in kitty and Ghostty)
   * IMAP, SMTP, Gmail and Microsoft 365 with sign-in through the browser
   * a VT mode for real DEC terminals: ASCII and DEC line drawing, 7-bit
 
@@ -153,6 +149,61 @@ Add a real account with S(etup) A(ccounts), or edit
 The NeoPine team
 `
 
+// b64 is data in base64, in lines of 76 characters.
+func b64(data []byte) string {
+	text := base64.StdEncoding.EncodeToString(data)
+	var b strings.Builder
+	for len(text) > 76 {
+		b.WriteString(text[:76] + "\n")
+		text = text[76:]
+	}
+	b.WriteString(text)
+	return b.String()
+}
+
+// coastRaw is a mail with a photo: the text shows it (an HTML body that
+// names it by its Content-ID), and it is in the attachment list too.
+func coastRaw(date time.Time, me string) string {
+	return fmt.Sprintf(`From: Ada Lovelace <ada@engine.example>
+To: You <%s>
+Subject: =?UTF-8?Q?Photo_from_the_coast_=F0=9F=8C=85?=
+Date: %s
+Message-ID: <coast@engine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="MIX"
+
+--MIX
+Content-Type: text/html; charset=utf-8
+
+<html><body>
+<p>Hi,</p>
+<p>Here is the photo I promised: the sun going down behind the bay, with
+the lighthouse at the right.</p>
+<p><img src="cid:sunset@engine.example" alt="Sunset over the sea"></p>
+<p>A terminal with kitty graphics shows it here, in the text. Press V for
+the attachment list, then Return on the picture: that shows it in full
+size, also with sixel or iTerm graphics.</p>
+<p>Ada</p>
+</body></html>
+--MIX
+Content-Type: image/png; name="sunset.png"
+Content-Disposition: attachment; filename="sunset.png"
+Content-ID: <sunset@engine.example>
+Content-Transfer-Encoding: base64
+
+%s
+--MIX
+Content-Type: text/plain; charset=utf-8; name="notes.txt"
+Content-Disposition: attachment; filename="notes.txt"
+
+Tide tables
+-----------
+High: 06:12, 18:40
+Low:  00:05, 12:27
+--MIX--
+`, me, date.Format(time.RFC1123Z), b64(sunsetImage()))
+}
+
 func newsletterRaw(date time.Time, me string) string {
 	return fmt.Sprintf(`From: "Terminal Times" <news@terminal-times.example>
 To: %s
@@ -160,19 +211,23 @@ Subject: =?UTF-8?Q?Terminal_Times_=E2=80=94_issue_42?=
 Date: %s
 Message-ID: <issue42@terminal-times.example>
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="ALT"
+Content-Type: multipart/related; boundary="REL"
 
---ALT
+--REL
 Content-Type: text/html; charset=utf-8
 Content-Transfer-Encoding: quoted-printable
 
 <html><head><style>p{color:red}</style></head><body>
-<h1>Terminal Times</h1>
+<img src=3D"cid:masthead@terminal-times.example" alt=3D"Terminal Times">
+<h1>The VT100 turns 48</h1>
 <p>This message has <b>only</b> an HTML body. NeoPine renders it as text, like a
-text browser: <i>headings</i>, lists, quotes and tables.</p>
+text browser: <i>headings</i>, lists, quotes, tables and pictures.</p>
+<p><img src=3D"cid:vt100@terminal-times.example" alt=3D"A VT100 terminal"></p>
+<p>The <a href=3D"https://vt100.net/">VT100</a> came in 1978. Its escape
+codes are the ones your terminal still speaks today.</p>
 <h2>In this issue</h2>
 <ul>
-<li>The <a href=3D"https://vt100.net/">VT100</a> turns 48</li>
+<li>Forty-eight years of <u>ESC [</u></li>
 <li>Sixel graphics are back: <a href=3D"https://en.wikipedia.org/wiki/Sixel">read more</a></li>
 <li>Why mutt users secretly miss pine</li>
 </ul>
@@ -180,8 +235,22 @@ text browser: <i>headings</i>, lists, quotes and tables.</p>
 <table><tr><td>Model</td><td>Year</td></tr><tr><td>VT100</td><td>1978</td></tr><tr><td>VT220</td><td>1983</td></tr><tr><td>VT420</td><td>1990</td></tr></table>
 <p>Unsubscribe: <a href=3D"https://terminal-times.example/u">here</a></p>
 </body></html>
---ALT--
-`, me, date.Format(time.RFC1123Z))
+--REL
+Content-Type: image/png
+Content-ID: <masthead@terminal-times.example>
+Content-Disposition: inline
+Content-Transfer-Encoding: base64
+
+%s
+--REL
+Content-Type: image/png
+Content-ID: <vt100@terminal-times.example>
+Content-Disposition: inline
+Content-Transfer-Encoding: base64
+
+%s
+--REL--
+`, me, date.Format(time.RFC1123Z), b64(mastheadImage()), b64(terminalImage()))
 }
 
 func latin2Raw(date time.Time, me string) string {

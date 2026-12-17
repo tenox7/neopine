@@ -143,7 +143,8 @@ Sizes: the mouse moves the lines between the panes.  Press the button
 Preview:
   Space and - page the text of the preview.  Space at its end goes to
   the next message.  PgDn and PgUp page the list.
-  The mouse wheel scrolls the part it is over; a click on a link opens it.
+  The mouse wheel over the list moves the selected line; over the
+  preview it scrolls the text.  A click on a link opens it.
   The preview is the text only: Return opens the message with its
   header, its pictures and its attachments.
   A message that stays in the preview for 2 seconds is marked as read.

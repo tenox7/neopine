@@ -2,6 +2,8 @@
 
 A terminal email client that looks and works like Pine and Alpine, written in Go.
 
+![NeoPine in kitty: the index with the folder pane and the preview, and messages with pictures](docs/demo.gif)
+
 ## Features
 
 | Feature | |

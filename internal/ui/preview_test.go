@@ -301,6 +301,18 @@ func TestPreviewMouse(t *testing.T) {
 	if s.pv.top != 0 {
 		t.Fatalf("wheel up: %d", s.pv.top)
 	}
+	// Over the list it moves the selected line, and the preview shows
+	// that message.
+	ta.run(s.Mouse(a, MouseEvent{Y: 1, Kind: MouseWheelUp}))
+	ta.msg(nil)
+	if a.folder.cur != cur-1 || s.pv == nil || s.pv.uid != a.folder.UIDAt(cur-1) {
+		t.Fatalf("wheel over the list: cursor %d (was %d), preview of %v", a.folder.cur, cur, s.pv)
+	}
+	ta.run(s.Mouse(a, MouseEvent{Y: 1, Kind: MouseWheelDown}))
+	ta.msg(nil)
+	if a.folder.cur != cur {
+		t.Fatalf("wheel down over the list: cursor %d, not %d", a.folder.cur, cur)
+	}
 	// The line between, and the bar of the preview, do nothing.
 	for _, y := range []int{s.height, s.height + 1} {
 		ta.run(s.Mouse(a, MouseEvent{Y: y, Kind: MouseClick}))
@@ -338,8 +350,8 @@ func TestPreviewNotes(t *testing.T) {
 	ta, s := previewApp(t, "")
 	ta.subjectAt("Photo from the coast")
 	text := strings.Join(ta.screen()[11:], "\n")
-	if !strings.Contains(text, "[ 2 attachments: Return opens the message ]") || strings.Contains(text, "Parts/Attachments") {
-		t.Errorf("a message with attachments:\n%s", text)
+	if !strings.Contains(text, "[ 2 attachments, 1 picture: Return opens the message ]") || strings.Contains(text, "Parts/Attachments") {
+		t.Errorf("a message with attachments and a picture:\n%s", text)
 	}
 	// An HTML message with pictures: its text, a note, and no picture.
 	raw := "From: Shop <shop@example.org>\r\nSubject: with pictures\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n" +

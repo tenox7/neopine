@@ -242,18 +242,11 @@ func (s *IndexScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 	per := max(1, l.per) // rows of one message
 	switch ev.Kind {
 	case MouseWheelUp:
-		s.top = max(0, s.top-(4-per))
-		if f.cur >= s.top+s.height {
-			f.cur = s.top + s.height - 1
-		}
-		if f.cur > s.top+s.height-1 || f.cur < s.top {
-			s.move(a, s.top)
-		}
+		// The wheel moves the selected line, as the arrow keys do: the
+		// user sees which message is selected, and the preview follows.
+		s.move(a, f.cur-1)
 	case MouseWheelDown:
-		s.top = min(max(0, f.Count()-s.height), s.top+(4-per))
-		if f.cur < s.top {
-			s.move(a, s.top)
-		}
+		s.move(a, f.cur+1)
 	case MouseClick, MouseDouble, MouseRightClick:
 		i := s.top + ev.Y/per
 		if i >= f.Count() || ev.Y >= s.height*per {
