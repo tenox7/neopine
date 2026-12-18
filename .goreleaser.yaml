@@ -12,7 +12,7 @@ builds:
     flags:
       - -trimpath
     # The same as the Makefile. The OAuth clients are optional (docs/oauth.md).
-    ldflags:
+    ldflags: &ldflags
       - -s -w
       - -X github.com/tenox7/neopine/internal/ui.Version={{ .Version }}
       - -X github.com/tenox7/neopine/internal/auth.GoogleClientID={{ envOrDefault "NEOPINE_GOOGLE_ID" "" }}
@@ -23,7 +23,7 @@ builds:
       post:
         - cmd: sh tools/macsign.sh {{ .Os }} "{{ .Path }}"
           output: true
-    # Not here: aix and plan9. The terminal library (Bubble Tea) does not build for them.
+    # aix and plan9 are in the build "ports" below.
     targets:
       - darwin_arm64
       - darwin_amd64
@@ -54,6 +54,25 @@ builds:
       - dragonfly_amd64
       - solaris_amd64
       - illumos_amd64
+
+  # aix and plan9. The terminal and database libraries (Bubble Tea, bbolt) do not
+  # build for them yet: ports.mod is go.mod with forks of these libraries that do.
+  # go.mod itself has no replace line, so "go run ...@latest" works.
+  - id: ports
+    main: ./cmd/neopine
+    binary: neopine
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -modfile=ports.mod
+    ldflags: *ldflags
+    # plan9 386 without SSE2 (softfloat): it runs on a Pentium III too.
+    targets:
+      - plan9_386_softfloat
+      - plan9_amd64
+      - plan9_arm_7
+      - aix_ppc64
 
 # The programs as they are, no archives: neopine-linux-amd64, neopine-windows-arm64.exe ...
 archives:

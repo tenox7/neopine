@@ -10,8 +10,10 @@ LDFLAGS := -s -w -X github.com/tenox7/neopine/internal/ui.Version=$(VERSION) \
 	-X $(AUTH).MicrosoftClientID=$(NEOPINE_MICROSOFT_ID)
 GOFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
+# aix and plan9 need forks of some libraries: they build with ports.mod, not go.mod.
+PORTS := plan9/386 plan9/amd64 plan9/arm aix/ppc64
 
-.PHONY: all build test race check devmail mailtest mailtest-stop mailtest-check mailtest-try mailtest-seed dovecot dovecot-stop itest spooltest cclienttest dist release install clean
+.PHONY: all build test race check devmail mailtest mailtest-stop mailtest-check mailtest-try mailtest-seed dovecot dovecot-stop itest spooltest cclienttest dist ports release install clean
 
 all: build
 
@@ -70,6 +72,15 @@ dist:
 		os=$${p%/*}; arch=$${p#*/}; ext=; [ $$os = windows ] && ext=.exe; \
 		echo "dist/neopine-$$os-$$arch$$ext"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -o dist/neopine-$$os-$$arch$$ext ./cmd/neopine || exit 1; \
+	done
+
+# The aix and plan9 programs in dist/. 386 without SSE2, for old PCs.
+ports:
+	@mkdir -p dist
+	@for p in $(PORTS); do \
+		os=$${p%/*}; arch=$${p#*/}; \
+		echo "dist/neopine-$$os-$$arch"; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch GO386=softfloat go build -modfile=ports.mod $(GOFLAGS) -o dist/neopine-$$os-$$arch ./cmd/neopine || exit 1; \
 	done
 
 # A release, made on a Mac: all changes committed and pushed, then

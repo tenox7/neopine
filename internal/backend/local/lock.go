@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -85,7 +84,7 @@ func (l *Lock) dotLock(path string, deadline time.Time) error {
 				return fmt.Errorf("%s: %w", path, ErrLocked)
 			}
 			time.Sleep(200 * time.Millisecond)
-		case errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS):
+		case errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err):
 			// The spool folder is not ours (Debian: root:mail 2775).
 			// Ask the set-group-id helper, as mutt does; without one,
 			// the kernel lock must do, as in c-client.
