@@ -469,7 +469,7 @@ func folderPaneKeys() []Key {
 		K("?", "Help"), K("<", "FldrList"), K(">", "[Open]"), K("P", "PrevFldr"),
 		K("N", "NextFldr"), K("-", "PrevPage"), K("Spc", "NextPage"), K("Tab", "Messages"),
 		K("W", "WhereIs"), K("^R", "Refresh"), K("G", "GotoFldr"),
-		mainMenuKey, K("C", "Compose"), K("L", "ListFldrs"),
+		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"),
 		K("[", "PrevFldr"), K("]", "NextFldr"),
 		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"), K("Q", "Quit"),
 	}
@@ -488,7 +488,7 @@ func (s *IndexScreen) folderKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return s.fl.HandleKey(a, "pgup", m)
 	case "+":
 		return s.fl.HandleKey(a, "pgdown", m)
-	case "enter", ">", "v", "right", ".":
+	case "enter", ">", "right", ".":
 		return s.openSelected(a), true
 	case "tab", "i", "f4":
 		s.inFolders = false
@@ -508,8 +508,8 @@ func (s *IndexScreen) folderKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		s.toggleFolders(a)
 	case "~":
 		s.toggleSide(a)
-	case "q", "ctrl+c", "?", "ctrl+g", "f1", "f2", "l", "f3", "c", "a", "s":
-		return nil, false // the commands of every screen (M is Move here: not for the pane)
+	case "q", "ctrl+c", "?", "ctrl+g", "f1", "m", "f2", "l", "f3", "c", "a", "s":
+		return nil, false // the commands of every screen
 	default:
 		if len(k) == 1 || strings.HasPrefix(k, "ctrl+") {
 			a.Error("Command %q is for messages: Tab goes back to them. L has the commands for folders", k)

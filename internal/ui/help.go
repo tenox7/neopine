@@ -16,9 +16,6 @@ commands of the screen; O shows more.  Commands are not case sensitive.
   A         address book         S   setup             <   back
   ^L        redraw the screen
 
-In the message index and the message text M is Move: the main menu
-is F2 there.
-
 The mouse: click a message or a folder to select it, click again (or
 double-click) to open it, click a key in the menu to run it, scroll with
 the wheel.  Right-click marks a message in the index.
@@ -103,20 +100,20 @@ One line per message:
   @ (or a paper clip) before the subject: the message has attachments
 
 Moving:   arrows, P/N, - and Space page, Home/End, Tab next new message
-Viewing:  Return, > or V opens; a double click opens
+Viewing:  Return or > opens; a double click opens
 Acting:   D delete (moves to Trash; see Setup > Accounts > F)
-          U undo the last D or M; on a message marked D: undelete
+          U undo the last D or V; on a message marked D: undelete
           X expunge (asks, then removes marked mail for good)
-          R reply     F forward     M move to another folder
+          R reply     F forward     V move to another folder
           * flag      E export to a file    | pipe to a command
           T take the sender's address into the address book
           W search (headers here, then the server)    $ sort
           G go to another folder      ^R check for new mail now
 
-When messages are marked, D, U, M and * work on all of them.
+When messages are marked, D, U, V and * work on all of them.
 
-D and M take the mail out of the list at once.  The server moves it 60
-seconds after your last D, M or U (undo-seconds in Setup > Config; 0 =
+D and V take the mail out of the list at once.  The server moves it 60
+seconds after your last D, V or U (undo-seconds in Setup > Config; 0 =
 at once).  Until then U brings the last ones back.  The status line
 tells how many messages wait.  They also move when you open another
 folder, press X, or quit.
@@ -173,10 +170,10 @@ const helpViewer = `HELP FOR THE MESSAGE TEXT
 
 Moving:   arrows scroll, Space and - page, Home/End, the mouse wheel
           N and P go to the next and previous message
-Acting:   R reply   F forward   D delete   M move   * flag
-          U undo the last D or M (it shows the message again)
+Acting:   R reply   F forward   D delete   V move   * flag
+          U undo the last D or V (it shows the message again)
           E export  | pipe      T take address      W search the text
-Parts:    > or V lists the attachments: view, save, pipe, open
+Parts:    > lists the attachments: view, save, pipe, open
 Headers:  H shows every header line, H again the short form
 Links:    Tab and Shift+Tab select links, Return opens the selected one;
           a click opens a link.  mailto: links start the composer.

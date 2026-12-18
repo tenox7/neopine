@@ -555,7 +555,7 @@ func (a *App) quit() tea.Cmd {
 		}
 		return tea.Quit
 	}
-	// The last step: a D or M made while the steps ran still goes to the
+	// The last step: a D or V made while the steps ran still goes to the
 	// server before the stores close.
 	var last func(a *App) tea.Cmd
 	last = func(a *App) tea.Cmd {

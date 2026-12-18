@@ -176,12 +176,12 @@ func TestLiveUndo(t *testing.T) {
 		lv.want(t, f.trash, 2, 0)
 	})
 
-	t.Run("M waits and makes its folder late", func(t *testing.T) {
+	t.Run("V waits and makes its folder late", func(t *testing.T) {
 		f := lv.folders(t, 2, 0)
 		kept := f.src + "-kept"
 		t.Cleanup(func() { lv.other.DeleteFolder(context.Background(), kept) })
 		ta := lv.app(t, undoOn, f)
-		ta.key("m")
+		ta.key("v")
 		ta.typeText(kept)
 		ta.wantShown(1)
 		if lv.exists(t, kept) {
@@ -189,7 +189,7 @@ func TestLiveUndo(t *testing.T) {
 		}
 		ta.key("u")
 		ta.wantShown(2)
-		ta.key("m")
+		ta.key("v")
 		ta.typeText(kept)
 		ta.tick()
 		lv.want(t, kept, 1, 0)

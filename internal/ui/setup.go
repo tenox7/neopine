@@ -270,7 +270,7 @@ var options = []option{
 	{name: "delete-model", desc: "what D does: trash (move to Trash), mark (Pine), remove (for good); accounts can override", choices: config.DeleteModels,
 		get: func(c *config.Config) string { return c.General.DeleteModel },
 		set: func(c *config.Config, v string) error { c.General.DeleteModel = v; return nil }},
-	{name: "undo-seconds", desc: "seconds U can undo D and M (the mail moves after them); 0 = no wait, no undo",
+	{name: "undo-seconds", desc: "seconds U can undo D and V (the mail moves after them); 0 = no wait, no undo",
 		get: func(c *config.Config) string { return strconv.Itoa(c.UndoWait()) },
 		set: func(c *config.Config, v string) error {
 			if strings.TrimSpace(v) == "" { // D: the default

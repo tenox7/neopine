@@ -48,7 +48,7 @@ type General struct {
 	// EmptyTrashOnQuit removes everything in Trash at quit: no | ask | yes (default no).
 	EmptyTrashOnQuit string `toml:"empty_trash_on_quit"`
 	// UndoSeconds: D (to Trash) and M (to a folder) hide the mail at once
-	// and move it this many seconds after the last D, M or U, so U can
+	// and move it this many seconds after the last D, V or U, so U can
 	// undo. Default 60; 0 = move at once, no undo.
 	UndoSeconds *int `toml:"undo_seconds"`
 	// ConfirmCount: removing more messages than this for good needs the
@@ -173,7 +173,7 @@ type Account struct {
 	Trash       string `toml:"trash_folder"`
 	Archive     string `toml:"archive_folder"`
 	Junk        string `toml:"junk_folder"`
-	SaveDefault string `toml:"save_folder"` // default folder of M (Move; Pine: Save), Alpine "saved-messages"
+	SaveDefault string `toml:"save_folder"` // default folder of V (Move; Pine: Save), Alpine "saved-messages"
 
 	// DeleteModel overrides general.delete_model for this account.
 	DeleteModel string `toml:"delete_model"`
@@ -423,7 +423,7 @@ func (c *Config) EmptyTrashFor(a *Account) string {
 // DefaultUndoSeconds is how long a move waits when undo_seconds is not set.
 const DefaultUndoSeconds = 60
 
-// UndoWait returns how many seconds D and M wait before the mail moves
+// UndoWait returns how many seconds D and V wait before the mail moves
 // (undo_seconds). 0 = no wait, no undo.
 func (c *Config) UndoWait() int {
 	p := c.General.UndoSeconds

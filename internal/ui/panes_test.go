@@ -159,7 +159,7 @@ func TestFolderPaneKeys(t *testing.T) {
 		t.Errorf("the bars with the keys in the pane:\n%q\n%q", raw[row], raw[0])
 	}
 	// The commands for messages and for folders do nothing here.
-	for _, k := range []string{"d", "x", "r", "u", "*", ":", "f", "e", "t", "$", "|", ";", "m"} {
+	for _, k := range []string{"d", "x", "r", "u", "*", ":", "f", "e", "t", "$", "|", ";", "v"} {
 		ta.key(k)
 		if a.prompt != nil || a.top() != Screen(s) || !s.inFolders {
 			t.Fatalf("%s in the folder pane: prompt %v, screen %T", k, a.prompt != nil, a.top())
@@ -240,6 +240,31 @@ func TestFolderPaneKeys(t *testing.T) {
 	ta.key("?")
 	if _, ok := a.top().(*TextScreen); !ok {
 		t.Fatalf("? in the pane: %T", a.top())
+	}
+}
+
+// M in the folder pane is the main menu, as on the other screens. V (Move,
+// a command for messages) does nothing there: TestFolderPaneKeys.
+func TestFolderPaneMainMenu(t *testing.T) {
+	ta, s := panesApp(t, "folder_pane = true\n")
+	a := ta.a
+	ta.key("<")
+	if !s.inFolders {
+		t.Fatal("< did not give the keys to the folders")
+	}
+	menu := false
+	for _, k := range s.Keys(a) {
+		menu = menu || (k.Label == "M" && k.Name == "Main Menu")
+		if k.Label == "F2" || k.Name == "Move" {
+			t.Errorf("the key menu of the pane has %s %s", k.Label, k.Name)
+		}
+	}
+	if !menu {
+		t.Error("the key menu of the pane has no M Main Menu")
+	}
+	ta.key("m")
+	if _, ok := a.top().(*MainMenu); !ok || a.prompt != nil {
+		t.Fatalf("M in the folder pane gave %T, prompt %v", a.top(), a.prompt != nil)
 	}
 }
 

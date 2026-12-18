@@ -112,7 +112,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("?", "Help"), K("<", "MsgIndex"), K(">", "ViewAttch"), K("P", "PrevMsg"),
 		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
-		K("M", "Move"), K("C", "Compose"), K("L", "ListFldrs"), mainMenuKey,
+		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"), K("V", "Move"),
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
@@ -238,7 +238,7 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		if _, ok := a.top().(*IndexScreen); !ok {
 			a.showIndex()
 		}
-	case ">", "v":
+	case ">":
 		if s.c == nil {
 			return nil, true
 		}
@@ -273,7 +273,7 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		return a.replyTo(s.f, s.uid), true
 	case "f":
 		return a.forward(s.f, s.uid), true
-	case "m":
+	case "v":
 		return a.moveTo(s.f, []mail.UID{s.uid}, true), true
 	case "e":
 		return a.export(s.f, s.uid), true

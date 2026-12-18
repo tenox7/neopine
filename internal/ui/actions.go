@@ -194,14 +194,9 @@ func (a *App) resumeDraft(f *Folder, uid mail.UID) tea.Cmd {
 
 // --- move to a folder, export, pipe ---
 
-// mainMenuKey is in the key menu of the index and the viewer: M is Move
-// there (the user: "save makes no sense as a name", 2026-12-17), so the
-// main menu has F2.
-var mainMenuKey = Key{Label: "F2", Name: "Main Menu", Bind: "f2"}
-
 var lastMoveFolder = map[*Account]string{}
 
-// moveTo is the M key (Pine: S, Save): it asks for a folder and moves
+// moveTo is the V key (Pine: S, Save): it asks for a folder and moves
 // the messages there. In the mark model it copies them and marks the
 // originals deleted.
 func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
@@ -239,7 +234,7 @@ func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 		if deleteAfter && a.deleteModel(ac) != config.DeleteMark {
 			// The server copies first, then removes. It
 			// waits as D does (moves.go), so U can undo it.
-			return a.queueMove(f, &move{uids: uids, dest: dest, create: create, label: fmt.Sprintf("%q", dest), key: "M"})
+			return a.queueMove(f, &move{uids: uids, dest: dest, create: create, label: fmt.Sprintf("%q", dest), key: "V"})
 		}
 		if deleteAfter {
 			// Pine: the original is marked deleted; quit can remove it

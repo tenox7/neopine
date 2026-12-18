@@ -39,7 +39,7 @@ func TestLiveChaosUI(t *testing.T) {
 		{"mark", "delete_model = \"mark\"\nexpunge_on_quit = \"ask\"\nconfirm_count = 3\n"},
 		{"remove", "delete_model = \"remove\"\nexpunge_on_quit = \"yes\"\nempty_trash_on_quit = \"yes\"\nconfirm_count = 3\n"},
 		{"mark-nocopy", "delete_model = \"mark\"\nexpunge_on_quit = \"yes\"\nkeep_removed = false\n"},
-		// D and M wait (undo_seconds); the "wait" key ends the wait.
+		// D and V wait (undo_seconds); the "wait" key ends the wait.
 		{"trash-undo", "delete_model = \"trash\"\nundo_seconds = 60\nexpunge_on_quit = \"yes\"\nempty_trash_on_quit = \"ask\"\nconfirm_count = 3\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { liveChaos(t, addr, tc.general, keys) })
@@ -111,7 +111,7 @@ func liveChaos(t *testing.T, addr, general string, keys int) {
 		k string
 	}
 	alphabet := []key{{10, "d"}, {5, "u"}, {6, "x"}, {10, "y"}, {6, "n"}, {6, "enter"}, {3, "esc"},
-		{5, "down"}, {3, "up"}, {2, "home"}, {4, ":"}, {3, "m"}, {2, "q"}, {2, "tick"}, {3, "wait"}, {1, "<"}, {1, ">"}, {1, "i"}}
+		{5, "down"}, {3, "up"}, {2, "home"}, {4, ":"}, {3, "v"}, {2, "q"}, {2, "tick"}, {3, "wait"}, {1, "<"}, {1, ">"}, {1, "i"}}
 	total := 0
 	for _, k := range alphabet {
 		total += k.w
@@ -141,10 +141,10 @@ func liveChaos(t *testing.T, addr, general string, keys int) {
 		switch k {
 		case "tick": // the check timer: reconnects after a break
 			ta.msg(checkTickMsg{})
-		case "wait": // the wait of D and M is over (undo_seconds)
+		case "wait": // the wait of D and V is over (undo_seconds)
 			ta.tick()
-		case "m": // move to the save folder
-			ta.key("m")
+		case "v": // move to the save folder
+			ta.key("v")
 			if ta.a.prompt != nil && ta.a.prompt.Input != nil {
 				ta.a.prompt.Input.Set(save)
 				ta.msg(tea.KeyPressMsg{Code: tea.KeyEnter})

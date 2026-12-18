@@ -72,7 +72,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("?", "Help"), K("<", "FldrList"), K(">", "ViewMsg"), K("P", "PrevMsg"),
 		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
-		K("M", "Move"), K("C", "Compose"), mainMenuKey, K("X", "Expunge"),
+		K("M", "Main Menu"), K("C", "Compose"), K("V", "Move"), K("X", "Expunge"),
 		K("*", "Flag"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
 		K("T", "TakeAddr"), K("E", "Export"), K("|", "Pipe"), K("G", "GotoFldr"),
 		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
@@ -129,7 +129,7 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		} else {
 			a.Status("No more new messages")
 		}
-	case "enter", ">", "v", "right", ".":
+	case "enter", ">", "right", ".":
 		if f.Count() == 0 {
 			a.Error("No messages in %q", f.name)
 			return nil, true
@@ -181,7 +181,7 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return a.replyTo(f, f.UIDAt(f.cur)), true
 	case "f":
 		return a.forward(f, f.UIDAt(f.cur)), true
-	case "m":
+	case "v":
 		return a.moveTo(f, f.Targets(), true), true
 	case "e":
 		return a.export(f, f.UIDAt(f.cur)), true

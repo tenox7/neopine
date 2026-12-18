@@ -193,7 +193,7 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 	// Pictures NeoPine gave to the terminal (kitty) are freed there.
 	os.Stdout.WriteString(app.ImageCleanup())
 	// The program ended without Q (a signal, a lost terminal) while D or
-	// M moves still waited (undo_seconds): try them once. What does not
+	// V moves still waited (undo_seconds): try them once. What does not
 	// move stays in its folder. After a panic nothing is tried.
 	if !errors.Is(err, tea.ErrProgramPanic) {
 		for _, msg := range app.FinishMoves(5 * time.Second) {

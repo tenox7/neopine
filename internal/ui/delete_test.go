@@ -50,7 +50,7 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	t.Setenv("NEOPINE_CACHE_DIR", filepath.Join(dir, "cache"))
 	path := filepath.Join(dir, "config.toml")
 	if !strings.Contains(general, "undo_seconds") {
-		// D and M tell the server at once: most tests look at the server
+		// D and V tell the server at once: most tests look at the server
 		// right after the key. undo_test.go tests the wait.
 		general = "undo_seconds = 0\n" + general
 	}
@@ -315,7 +315,7 @@ func TestSaveMoves(t *testing.T) {
 	ta := newTestApp(t, "")
 	uid := ta.cur()
 	archive := len(ta.uids("Archive"))
-	ta.key("m")
+	ta.key("v")
 	for _, r := range "Archive" {
 		ta.key(string(r))
 	}
@@ -328,8 +328,8 @@ func TestSaveMoves(t *testing.T) {
 	}
 }
 
-// M is Move in the index and in the viewer (Pine: S, Save). The main menu
-// has F2 there, and S is Setup, as on the other screens.
+// V is Move in the index and in the viewer (Pine: S, Save). M is the main
+// menu and S is Setup there, as on the other screens.
 func TestMoveKeys(t *testing.T) {
 	ta := newTestApp(t, "")
 	a := ta.a
@@ -338,14 +338,14 @@ func TestMoveKeys(t *testing.T) {
 		top := a.top()
 		var move, menu bool
 		for _, k := range top.Keys(a) {
-			move = move || (k.Label == "M" && k.Name == "Move")
-			menu = menu || (k.Label == "F2" && k.Name == "Main Menu" && k.bind() == "f2")
-			if k.Name == "Save" || (k.Label == "M" && k.Name != "Move") {
+			move = move || (k.Label == "V" && k.Name == "Move")
+			menu = menu || (k.Label == "M" && k.Name == "Main Menu")
+			if k.Name == "Save" || k.Label == "F2" || (k.Label == "V") != (k.Name == "Move") || (k.Label == "M") != (k.Name == "Main Menu") {
 				t.Errorf("%s: the key menu has %s %s", where, k.Label, k.Name)
 			}
 		}
 		if !move || !menu {
-			t.Errorf("%s: the key menu has M Move %v, F2 Main Menu %v", where, move, menu)
+			t.Errorf("%s: the key menu has V Move %v, M Main Menu %v", where, move, menu)
 		}
 		ta.key("s")
 		if _, ok := a.top().(*SetupScreen); !ok || a.prompt != nil {
@@ -355,9 +355,9 @@ func TestMoveKeys(t *testing.T) {
 		if a.top() != top {
 			t.Fatalf("%s: < from Setup gave %T", where, a.top())
 		}
-		ta.key("m")
+		ta.key("v")
 		if a.prompt == nil || !strings.HasPrefix(a.prompt.Label, "MOVE to folder") || a.top() != top {
-			t.Fatalf("%s: M gave prompt %v, screen %T", where, a.prompt, a.top())
+			t.Fatalf("%s: V gave prompt %v, screen %T", where, a.prompt, a.top())
 		}
 		ta.key("esc")
 		if a.prompt != nil {
@@ -366,9 +366,9 @@ func TestMoveKeys(t *testing.T) {
 	}
 	inbox, archive := len(ta.uids("INBOX")), len(ta.uids("Archive"))
 	check("index")
-	ta.key("f2")
-	if _, ok := a.top().(*MainMenu); !ok {
-		t.Fatalf("F2 in the index gave %T", a.top())
+	ta.key("m")
+	if _, ok := a.top().(*MainMenu); !ok || a.prompt != nil {
+		t.Fatalf("M in the index gave %T, prompt %v", a.top(), a.prompt != nil)
 	}
 	ta.key("i")
 	ta.key("enter")
@@ -376,16 +376,24 @@ func TestMoveKeys(t *testing.T) {
 		t.Fatalf("Return gave %T", a.top())
 	}
 	check("viewer")
+	ta.key("m")
+	if _, ok := a.top().(*MainMenu); !ok || a.prompt != nil {
+		t.Fatalf("M in the viewer gave %T, prompt %v", a.top(), a.prompt != nil)
+	}
 	if got := len(ta.uids("INBOX")); got != inbox {
 		t.Fatalf("INBOX has %d, want %d: a key moved mail", got, inbox)
 	}
-	// M in the viewer moves the message.
+	// V in the viewer moves the message.
+	ta.key("i")
+	ta.key("enter")
 	uid := a.top().(*ViewerScreen).uid
-	ta.key("m")
+	ta.key("v")
 	ta.typeText("Archive")
 	if slices.Contains(ta.uids("INBOX"), uid) || len(ta.uids("Archive")) != archive+1 {
-		t.Fatalf("M in the viewer: INBOX %d, Archive %d", len(ta.uids("INBOX")), len(ta.uids("Archive")))
+		t.Fatalf("V in the viewer: INBOX %d, Archive %d", len(ta.uids("INBOX")), len(ta.uids("Archive")))
 	}
+	// F2 is the main menu too, as on every screen.
+	ta.key("i")
 	ta.key("f2")
 	if _, ok := a.top().(*MainMenu); !ok {
 		t.Fatalf("F2 gave %T", a.top())
@@ -434,7 +442,7 @@ func TestDeleteModelPerAccount(t *testing.T) {
 func TestSaveToNewFolderMoves(t *testing.T) {
 	ta := newTestApp(t, "")
 	n := len(ta.uids("INBOX"))
-	ta.key("m")
+	ta.key("v")
 	for _, r := range "Brand New" {
 		ta.key(string(r))
 	}
@@ -451,13 +459,13 @@ func TestSaveMarkModelQuitRemoves(t *testing.T) {
 	ta := newTestApp(t, "delete_model = \"mark\"\nexpunge_on_quit = \"yes\"")
 	n := len(ta.uids("INBOX"))
 	uid := ta.cur()
-	ta.key("m")
+	ta.key("v")
 	for _, r := range "Archive" {
 		ta.key(string(r))
 	}
 	ta.key("enter")
 	if got := len(ta.uids("INBOX")); got != n {
-		t.Fatal("M in the mark model removed the original")
+		t.Fatal("V in the mark model removed the original")
 	}
 	ta.key("q")
 	if slices.Contains(ta.uids("INBOX"), uid) {
