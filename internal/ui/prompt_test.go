@@ -40,7 +40,7 @@ func TestPromptWraps(t *testing.T) {
 			t.Errorf("w=%d: cursor %d", w, cur)
 		}
 
-		in := &Prompt{Label: "SAVE 12 messages to folder in <Fastmail work account> [Archive/2026] : ", Input: NewLineEdit("")}
+		in := &Prompt{Label: "MOVE 12 messages to folder in <Fastmail work account> [Archive/2026] : ", Input: NewLineEdit("")}
 		above, line, cur = in.render(th, w)
 		if got := text(above, line); !strings.Contains(got, "[Archive/2026] :") {
 			t.Errorf("w=%d: input label lost: %q", w, got)

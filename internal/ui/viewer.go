@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,9 +31,10 @@ type vline struct {
 	kind  int
 	name  string // header name for lkHeader
 	quote int
-	width int     // inner width for lkBox
-	links []vlink // links in a text line
-	src   int     // a line of the text: the number of its line in the mail + 1; its pictures too
+	width int      // inner width for lkBox
+	links []vlink  // links in a text line: addresses the text shows
+	hrefs []string // where the links of the line go that the text marks (msg.Run.Link)
+	src   int      // a line of the text: the number of its line in the mail + 1; its pictures too
 }
 
 // vlink is a link in a line, or the part of a long link that the line
@@ -78,7 +80,8 @@ type ViewerScreen struct {
 	preview  bool
 	links    map[int][]linkSpan // by line (index of lines), the lines drawn last
 	allLinks []string
-	linkSel  int // selected link (Tab), -1 none
+	hrefs    []string // styled text: link n of a run (msg.Run.Link) goes to hrefs[n-1]
+	linkSel  int      // selected link (Tab), -1 none
 
 	imgs *imageSet // the pictures of the message (images.go)
 	// keep: the next layout puts the text line keepSrc (and keepOff
@@ -109,7 +112,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("?", "Help"), K("<", "MsgIndex"), K(">", "ViewAttch"), K("P", "PrevMsg"),
 		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
-		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"), K("S", "Save"),
+		K("M", "Move"), K("C", "Compose"), K("L", "ListFldrs"), mainMenuKey,
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
@@ -270,8 +273,8 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		return a.replyTo(s.f, s.uid), true
 	case "f":
 		return a.forward(s.f, s.uid), true
-	case "s":
-		return a.saveTo(s.f, []mail.UID{s.uid}, true), true
+	case "m":
+		return a.moveTo(s.f, []mail.UID{s.uid}, true), true
 	case "e":
 		return a.export(s.f, s.uid), true
 	case "|":
@@ -319,7 +322,7 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 func (s *ViewerScreen) showLink(a *App) {
 	url := s.allLinks[s.linkSel]
 	for row, l := range s.lines {
-		if !slices.ContainsFunc(l.links, func(v vlink) bool { return v.url == url }) {
+		if !slices.Contains(l.hrefs, url) && !slices.ContainsFunc(l.links, func(v vlink) bool { return v.url == url }) {
 			continue
 		}
 		if row < s.top || row >= s.top+s.height {
@@ -328,7 +331,16 @@ func (s *ViewerScreen) showLink(a *App) {
 		}
 		break
 	}
-	a.Status("Link %d of %d: %s  (Enter opens)", s.linkSel+1, len(s.allLinks), url)
+	head := fmt.Sprintf("Link %d of %d: ", s.linkSel+1, len(s.allLinks))
+	const tail = "  (Enter opens)"
+	a.Status("%s%s%s", head, a.shortURL(url, len(head)+len(tail)), tail)
+}
+
+// shortURL cuts a link for the status line: its start (the site) and as
+// much as one line has room for, with other text of used cells beside it.
+// A tracking link is longer than the screen is wide.
+func (a *App) shortURL(u string, used int) string {
+	return msg.Truncate(u, max(30, a.w-used-4), "...")
 }
 
 func (s *ViewerScreen) search(a *App, word string) {
@@ -394,7 +406,7 @@ func (a *App) openURL(u string) tea.Cmd {
 		return a.Compose(&msg.Draft{To: parseAddrs(to), Subject: subj}, nil)
 	}
 	browser := a.cfg.General.BrowserCommand
-	a.Status("Opening %s", u)
+	a.Status("Opening %s", a.shortURL(u, len("Opening ")))
 	return func() tea.Msg {
 		if err := auth.OpenBrowser(u, browser); err != nil {
 			return execDoneMsg{err: err}
@@ -437,8 +449,10 @@ func (s *ViewerScreen) build(a *App, w int) {
 	quote := 0
 	sig := false
 	body := p.Text
+	s.hrefs = nil
 	if p.Styled != "" {
 		body = p.Styled
+		s.hrefs = p.Links
 	}
 	// The pictures by the line of the text they belong to (-1 = before
 	// the first line). A line that begins with a picture has its
@@ -510,6 +524,7 @@ func (s *ViewerScreen) build(a *App, w int) {
 					v.links = append(v.links, vlink{text: p.Text, url: p.URL, id: id})
 				}
 			}
+			s.markedLinks(&v)
 			s.lines = append(s.lines, v)
 		}
 		if !lead[n] {
@@ -595,7 +610,7 @@ func (s *ViewerScreen) previewHead(a *App, w int) {
 	if n := len(p.Attachments); n > 0 {
 		more = append(more, plural2(n, "1 attachment", "%d attachments"))
 	}
-	if n := len(p.Images); n > 0 {
+	if n := len(p.Images); n > 0 && a.picturesOn() {
 		more = append(more, plural2(n, "1 picture", "%d pictures"))
 	}
 	if len(more) > 0 {
@@ -687,10 +702,75 @@ func (s *ViewerScreen) renderLine(a *App, row int, selLink string) string {
 	x, links := 0, l.links
 	for _, r := range msg.StyleRuns(l.text) {
 		t := th.T(r.Text)
-		links = s.renderRun(a, &b, row, x, t, th.RunStyle(base, r.Style), selLink, links)
+		if url := s.href(r.Link); url != "" {
+			s.renderLink(a, &b, row, x, t, r, url, selLink)
+		} else {
+			links = s.renderRun(a, &b, row, x, t, th.RunStyle(base, r.Style), selLink, links)
+		}
 		x += msg.Width(t)
 	}
 	return b.String()
+}
+
+// href returns where link n of the styled text goes; "" for no link.
+func (s *ViewerScreen) href(n int) string {
+	if n < 1 || n > len(s.hrefs) {
+		return ""
+	}
+	return s.hrefs[n-1]
+}
+
+// markedLinks notes where the links go that the text of a line marks
+// (the text of an <a>). A web address in that text is a part of the link:
+// it does not open on its own.
+func (s *ViewerScreen) markedLinks(v *vline) {
+	if !msg.HasLink(v.text) {
+		return
+	}
+	rest := v.links
+	var keep []vlink
+	for _, r := range msg.StyleRuns(v.text) {
+		url := s.href(r.Link)
+		if url != "" && !slices.Contains(v.hrefs, url) {
+			v.hrefs = append(v.hrefs, url)
+		}
+		for pos := 0; len(rest) > 0; rest = rest[1:] {
+			i := strings.Index(r.Text[pos:], rest[0].text)
+			if i < 0 {
+				break
+			}
+			pos += i + len(rest[0].text)
+			if url == "" {
+				keep = append(keep, rest[0])
+			}
+		}
+	}
+	v.links = append(keep, rest...)
+}
+
+// renderLink draws text that is a link (the text of an <a>), from column
+// x: a link, or a button when the mail draws it as one. The terminal
+// gets the link too (OSC 8), so its own way to open a link works.
+func (s *ViewerScreen) renderLink(a *App, b *strings.Builder, row, x int, text string, r msg.Run, url, selLink string) {
+	th := a.th
+	button := r.Style&msg.Button != 0
+	st := th.Link
+	if button {
+		st = th.Button
+	}
+	st = th.RunStyle(st, r.Style)
+	if !th.VT {
+		st = st.Hyperlink(url, "id=n"+strconv.Itoa(r.Link)) // one id: the terminal joins the lines of a link
+	}
+	switch {
+	case url != selLink:
+	case button:
+		st = st.Reverse(!st.GetReverse()).Underline(true)
+	default:
+		st = st.Reverse(true)
+	}
+	b.WriteString(st.Render(text))
+	s.links[row] = append(s.links[row], linkSpan{x, x + msg.Width(text), url})
 }
 
 // renderRun draws text in one style, with its links, from column x. It

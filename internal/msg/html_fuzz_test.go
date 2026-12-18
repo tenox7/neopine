@@ -39,8 +39,8 @@ func FuzzHTML(f *testing.F) {
 		text, tl := HTMLToText(src)
 		styled, sl := HTMLToStyled(src)
 		checkClean(t, "text", text, "\n\t")
-		checkClean(t, "styled", styled, "\n\t\x01\x02\x03\x04\x05\x06\x07\x08")
-		checkStyledLike(t, text, styled)
+		checkClean(t, "styled", styled, "\n\t"+styleMarks)
+		checkStyledLike(t, text, styled, tl)
 		if !slices.Equal(tl, sl) {
 			t.Fatalf("links differ: %q %q", tl, sl)
 		}

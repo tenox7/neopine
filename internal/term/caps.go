@@ -130,17 +130,17 @@ func (c *Caps) parseDA1(reply string) {
 }
 
 // InlineKitty reports whether pictures go in the message text as kitty
-// Unicode placeholders. pref is the "images" setting. That setting is
-// about the full-size view of one picture (BestImage), so "external"
-// and "off" do not turn the placeholders off: a user who opens pictures
-// in another program still wants sharp ones in the text. "kitty" asks
-// for them on any terminal (tmux). "sixel" and "iterm" say that the
-// terminal is not kitty.
+// Unicode placeholders. pref is the "images" setting. "external" is about
+// the full-size view of one picture (BestImage), so it does not turn the
+// placeholders off: a user who opens pictures in another program still
+// wants sharp ones in the text. "kitty" asks for them on any terminal
+// (tmux). "sixel" and "iterm" say that the terminal is not kitty. "off"
+// is no pictures at all.
 func (c Caps) InlineKitty(pref string) bool {
 	switch pref {
 	case "kitty":
 		return true
-	case "sixel", "iterm":
+	case "sixel", "iterm", "off":
 		return false
 	}
 	return c.Placeholders

@@ -154,7 +154,7 @@ func (a *App) viewPart(p *msg.Part) tea.Cmd {
 			return nil
 		})
 	case p.Type == "text/html":
-		text, _ := msg.HTMLToStyled(string(p.Body))
+		text, _ := msg.HTMLToStyledList(string(p.Body)) // this screen opens no links: it lists them
 		a.Push(newTextScreen("ATTACHED TEXT", text))
 	case p.IsText():
 		a.Push(newTextScreen("ATTACHED TEXT", string(p.Body)))

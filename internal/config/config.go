@@ -34,7 +34,7 @@ type General struct {
 	UI            string `toml:"ui"`             // auto | modern | alpine | vt
 	Emoji         *bool  `toml:"emoji"`          // nil = from the UI mode
 	Mouse         *bool  `toml:"mouse"`          // nil = on, except vt
-	Images        string `toml:"images"`         // auto | sixel | kitty | iterm | external (off = external)
+	Images        string `toml:"images"`         // ImageModes: auto | sixel | kitty | iterm | external | off
 	Charset       string `toml:"charset"`        // terminal charset: auto (the locale) | utf-8 | ascii | latin1 | koi8-r...
 	Editor        string `toml:"editor"`         // alt editor (^_), default $VISUAL/$EDITOR
 	SignatureFile string `toml:"signature_file"` // default ~/.signature
@@ -47,8 +47,8 @@ type General struct {
 	DeleteModel   string `toml:"delete_model"`    // trash | mark | remove (default trash), see DeleteModels
 	// EmptyTrashOnQuit removes everything in Trash at quit: no | ask | yes (default no).
 	EmptyTrashOnQuit string `toml:"empty_trash_on_quit"`
-	// UndoSeconds: D (to Trash) and S (to a folder) hide the mail at once
-	// and move it this many seconds after the last D, S or U, so U can
+	// UndoSeconds: D (to Trash) and M (to a folder) hide the mail at once
+	// and move it this many seconds after the last D, M or U, so U can
 	// undo. Default 60; 0 = move at once, no undo.
 	UndoSeconds *int `toml:"undo_seconds"`
 	// ConfirmCount: removing more messages than this for good needs the
@@ -173,7 +173,7 @@ type Account struct {
 	Trash       string `toml:"trash_folder"`
 	Archive     string `toml:"archive_folder"`
 	Junk        string `toml:"junk_folder"`
-	SaveDefault string `toml:"save_folder"` // default for S(ave), Alpine "saved-messages"
+	SaveDefault string `toml:"save_folder"` // default folder of M (Move; Pine: Save), Alpine "saved-messages"
 
 	// DeleteModel overrides general.delete_model for this account.
 	DeleteModel string `toml:"delete_model"`
@@ -327,6 +327,13 @@ const (
 	MaxImageZoom = 400
 )
 
+// ImageModes are the values of images. auto, sixel, kitty and iterm are
+// the ways a terminal shows a picture (auto: the best one it has).
+// external: the full-size view of a picture is in another program
+// (image_viewer); the pictures in the text of a message stay. off: no
+// pictures at all, in the text or in the terminal, and none is loaded.
+var ImageModes = []string{"auto", "sixel", "kitty", "iterm", "external", "off"}
+
 // WebImageModes are the values of web_images.
 var WebImageModes = []string{"always", "ask", "never"}
 
@@ -335,8 +342,12 @@ func (c *Config) applyDefaults() {
 	if g.UI == "" {
 		g.UI = "auto"
 	}
-	if g.Images == "" {
-		g.Images = "auto"
+	switch g.Images = strings.ToLower(strings.TrimSpace(g.Images)); g.Images {
+	case "none", "no", "false":
+		g.Images = "off"
+	}
+	if !slices.Contains(ImageModes, g.Images) {
+		g.Images = "auto" // also a value Setup could not show or change
 	}
 	if !slices.Contains(WebImageModes, g.WebImages) {
 		g.WebImages = "always"
@@ -412,7 +423,7 @@ func (c *Config) EmptyTrashFor(a *Account) string {
 // DefaultUndoSeconds is how long a move waits when undo_seconds is not set.
 const DefaultUndoSeconds = 60
 
-// UndoWait returns how many seconds D and S wait before the mail moves
+// UndoWait returns how many seconds D and M wait before the mail moves
 // (undo_seconds). 0 = no wait, no undo.
 func (c *Config) UndoWait() int {
 	p := c.General.UndoSeconds

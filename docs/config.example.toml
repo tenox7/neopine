@@ -4,7 +4,8 @@
 [general]
 personal_name = "Your Name"
 ui = "auto"                 # auto | modern | alpine | vt
-images = "auto"             # full-size view of a picture: auto | sixel | kitty | iterm | external (image_viewer, not the terminal)
+images = "auto"             # pictures: auto | sixel | kitty | iterm (the way the terminal shows them) |
+                            # external (full size in image_viewer; the pictures in the text stay) | off (no pictures)
 # image_viewer = "open -a Preview"   # opens images (default: open, xdg-open)
 image_zoom = 100            # size of the pictures in the message text, in percent (25 to 400).
                             # 100 = one picture pixel is one screen pixel. The [ and ] keys change it.
@@ -27,7 +28,7 @@ check_interval = 120        # seconds
 #   remove = remove for good at once, after a question.
 # On Gmail, D asks first where it would only mark: Gmail removes marked mail at once.
 delete_model = "trash"
-undo_seconds = 60           # D (to Trash) and S hide mail at once and move it this long after the last D, S or U; U undoes. 0 = move at once
+undo_seconds = 60           # D (to Trash) and M (Move) hide mail at once and move it this long after the last D, M or U; U undoes. 0 = move at once
 expunge_on_quit = "no"      # no | ask | yes: only mail marked deleted in this session, never Trash
 empty_trash_on_quit = "no"  # no | ask | yes: remove everything in Trash at quit
 confirm_count = 20          # to remove more than this for good, you type the count

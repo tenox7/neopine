@@ -8,7 +8,7 @@ import (
 )
 
 // Mail text is untrusted: it can hold terminal escapes, fake style marks
-// (\x01-\x08) and bytes that are not UTF-8. These helpers clean it once,
+// (\x01-\x08, \x0e-\x19) and bytes that are not UTF-8. These helpers clean it once,
 // when a message is parsed.
 
 // cleanText cleans the body text of a message. Bytes that are not UTF-8

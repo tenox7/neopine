@@ -74,7 +74,7 @@ type monkeyRun struct {
 	ids   map[string]bool // Message-IDs at the start
 	acct  string          // the account name the ids belong to
 	steps int
-	undo  bool // undo_seconds is on: D and S wait, and the monkey ends the wait now and then
+	undo  bool // undo_seconds is on: D and M wait, and the monkey ends the wait now and then
 	// Counts for the log: events with a move that waits, undos, moves done.
 	waited, undone, moved int
 }

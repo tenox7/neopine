@@ -9,7 +9,7 @@ import (
 )
 
 // Prompt is a question on the status line, Pine style: either a choice of
-// keys ("Expunge 3 messages? (y/n)") or a line of input ("Save to folder:").
+// keys ("Expunge 3 messages? (y/n)") or a line of input ("Move to folder:").
 type Prompt struct {
 	Label   string
 	Note    string    // shown above the prompt line, wrapped: an explanation before the question

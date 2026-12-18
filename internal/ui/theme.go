@@ -33,6 +33,7 @@ type Theme struct {
 	HeaderName, HeaderValue          lipgloss.Style
 	Quote                            []lipgloss.Style
 	Link, Signature, Rule, Section   lipgloss.Style
+	Button                           lipgloss.Style // a link the mail draws as a button
 	MenuKey, MenuText                lipgloss.Style
 
 	Border lipgloss.Border
@@ -106,6 +107,7 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 			s().Foreground(lipgloss.Color("#e0af68")),
 		}
 		t.Link = s().Foreground(lipgloss.Color("#7aa2f7")).Underline(true)
+		t.Button = s().Foreground(lipgloss.Color("#1a1b26")).Background(accent).Bold(true)
 		t.Signature = s().Foreground(lipgloss.Color("#737aa2"))
 		t.Rule = s().Foreground(lipgloss.Color("#3b4261"))
 		t.Section = s().Foreground(accent).Bold(true)
@@ -133,6 +135,7 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 		t.HeaderValue = s()
 		t.Quote = []lipgloss.Style{s()}
 		t.Link = s().Underline(true)
+		t.Button = rev.Bold(true)
 		t.Signature = s()
 		t.Rule = s()
 		t.Section = s().Bold(true)
@@ -173,7 +176,7 @@ var ColorItems = []ColorItem{
 	{"key", "Key menu: keys", " ? ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.KeyName} }},
 	{"key_label", "Key menu: commands", "Help   Compose", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.KeyLabel} }},
 	{"status", "Status line", " [Message sent] ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Status} }},
-	{"prompt", "Questions", " Save to folder: ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Prompt} }},
+	{"prompt", "Questions", " Move to folder: ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Prompt} }},
 	{"error", "Errors", " [No such folder] ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Error} }},
 	{"select", "Selected line", "  12 Dec 15 Ada Lovelace   Subject ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Selected} }},
 	{"select_off", "Selected line: other pane", "  INBOX                          3 ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.SelectedOff} }},
@@ -189,6 +192,7 @@ var ColorItems = []ColorItem{
 	{"quote3", "Message: third quote", "> > > quoted text", true, quoteStyle(2)},
 	{"quote4", "Message: fourth quote", "> > > > quoted text", true, quoteStyle(3)},
 	{"link", "Message: links", "https://example.org/page", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Link} }},
+	{"button", "Message: buttons", " Sign in ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Button} }},
 	{"signature", "Message: signature", "-- Ada", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Signature} }},
 	{"section", "Section titles", "Parts/Attachments", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Section} }},
 	{"rule", "Lines and frames", "------------------", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Rule} }},

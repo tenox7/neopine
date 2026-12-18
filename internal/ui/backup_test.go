@@ -23,7 +23,7 @@ import (
 func backupApp(t *testing.T, general string) (*testApp, *BackupScreen) {
 	t.Helper()
 	ta := newTestAppWith(t, general, "type = \"demo\"\nemail = \"you@neopine.example\"\n", 60*time.Second)
-	ta.key("m")
+	ta.key("f2")
 	ta.key("b")
 	s, ok := ta.a.top().(*BackupScreen)
 	if !ok {
@@ -125,7 +125,7 @@ func TestBackupMenu(t *testing.T) {
 	if _, ok := ta.a.top().(*BackupScreen); ok {
 		t.Fatal("B in the index opened BACKUP")
 	}
-	ta.key("m")
+	ta.key("f2")
 	menu := ta.a.top().(*MainMenu)
 	found := -1
 	for i, it := range mainItems {
@@ -295,7 +295,7 @@ func TestBackupStop(t *testing.T) {
 	ta := newTestAppWith(t, "", "type = \"gatetest\"\nemail = \"you@neopine.example\"\n", 150*time.Millisecond)
 	v, _ := gates.Load(t.Name())
 	g := v.(*gate)
-	ta.key("m")
+	ta.key("f2")
 	ta.key("b")
 	// The events of the backup come from another goroutine: keep them.
 	var mu sync.Mutex

@@ -292,20 +292,20 @@ func TestUndoKeepsUndelete(t *testing.T) {
 	}
 }
 
-// S (save to a folder) waits and is undone the same way; a new folder is
+// M (move to a folder) waits and is undone the same way; a new folder is
 // made only when the move runs.
 func TestUndoSave(t *testing.T) {
 	ta := newTestApp(t, undoOn)
 	inbox := len(ta.uids("INBOX"))
 	ta.key("home")
 	uid := ta.cur()
-	ta.key("s")
+	ta.key("m")
 	ta.typeText("Kept")
 	ta.wantShown(inbox - 1)
 	if _, err := ta.ac.Store.Open(context.Background(), "Kept"); err == nil {
 		t.Fatal("the new folder was made before the move ran")
 	}
-	if hint := ta.a.movesHint(); !strings.Contains(hint, `"Kept"`) || !strings.Contains(hint, "last S") {
+	if hint := ta.a.movesHint(); !strings.Contains(hint, `"Kept"`) || !strings.Contains(hint, "last M") {
 		t.Fatalf("the waiting line is %q", hint)
 	}
 	ta.key("u")
@@ -313,7 +313,7 @@ func TestUndoSave(t *testing.T) {
 	if ta.cur() != uid {
 		t.Fatal("U did not bring the saved message back")
 	}
-	ta.key("s")
+	ta.key("m")
 	ta.typeText("Kept")
 	ta.tick()
 	ta.want("INBOX", inbox-1)

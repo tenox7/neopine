@@ -304,9 +304,21 @@ func (set *imageSet) done(m imageMsg) {
 	}
 }
 
-// picturesOn reports whether this terminal can show pictures in the
-// text at all (as cells with colors).
-func (a *App) picturesOn() bool { return !a.th.VT && a.th.Color }
+// picturesOn reports whether pictures show in the text: the terminal can
+// show them (as cells with colors), and the user did not turn them off
+// (images = off). When it is false, no picture is loaded either.
+func (a *App) picturesOn() bool {
+	return !a.th.VT && a.th.Color && a.cfg.General.Images != "off"
+}
+
+// noPictures is the status line of a picture key when picturesOn is false.
+func (a *App) noPictures() {
+	if a.cfg.General.Images == "off" {
+		a.Status("Pictures are off: images in Setup > Config")
+		return
+	}
+	a.Status("This terminal cannot show pictures in the text")
+}
 
 // cellSize is the size of a character cell in pixels.
 func (a *App) cellSize() (w, h int) {
@@ -548,7 +560,7 @@ func (s *ViewerScreen) askImages(a *App) tea.Cmd {
 	case set == nil || s.c == nil:
 		return nil
 	case !a.picturesOn():
-		a.Status("This terminal cannot show pictures in the text")
+		a.noPictures()
 		return nil
 	case set.count(imgWait, true)+set.count(imgFailed, true) == 0:
 		a.Status("No web pictures to load in this message")
@@ -580,7 +592,7 @@ func (a *App) hintBlocks(set *imageSet) {
 // zoomImages is the [ and ] keys: smaller and larger pictures.
 func (s *ViewerScreen) zoomImages(a *App, dir int) tea.Cmd {
 	if !a.picturesOn() {
-		a.Status("This terminal cannot show pictures in the text")
+		a.noPictures()
 		return nil
 	}
 	next := zoomStep(a.zoom(), dir)

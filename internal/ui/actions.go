@@ -192,25 +192,33 @@ func (a *App) resumeDraft(f *Folder, uid mail.UID) tea.Cmd {
 	})
 }
 
-// --- save, export, pipe ---
+// --- move to a folder, export, pipe ---
 
-var lastSaveFolder = map[*Account]string{}
+// mainMenuKey is in the key menu of the index and the viewer: M is Move
+// there (the user: "save makes no sense as a name", 2026-12-17), so the
+// main menu has F2.
+var mainMenuKey = Key{Label: "F2", Name: "Main Menu", Bind: "f2"}
 
-func (a *App) saveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
+var lastMoveFolder = map[*Account]string{}
+
+// moveTo is the M key (Pine: S, Save): it asks for a folder and moves
+// the messages there. In the mark model it copies them and marks the
+// originals deleted.
+func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 	if f == nil || len(uids) == 0 {
 		return nil
 	}
 	ac := f.acct
-	dflt := lastSaveFolder[ac]
+	dflt := lastMoveFolder[ac]
 	if dflt == "" {
 		dflt = ac.Cfg.SaveDefault
 	}
 	if dflt == "" {
 		dflt = ac.FolderFor(mail.RoleArchive)
 	}
-	label := fmt.Sprintf("SAVE to folder in <%s> [%s] : ", ac.Name(), dflt)
+	label := fmt.Sprintf("MOVE to folder in <%s> [%s] : ", ac.Name(), dflt)
 	if len(uids) > 1 {
-		label = fmt.Sprintf("SAVE %d messages to folder in <%s> [%s] : ", len(uids), ac.Name(), dflt)
+		label = fmt.Sprintf("MOVE %d messages to folder in <%s> [%s] : ", len(uids), ac.Name(), dflt)
 	}
 	var p *Prompt
 	p = a.Input(label, "", func(a *App, v string) tea.Cmd {
@@ -219,19 +227,19 @@ func (a *App) saveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 			dest = dflt
 		}
 		if dest == f.name {
-			a.Error("Cannot save to the folder the message is in")
+			a.Error("Cannot move to the folder the message is in")
 			return nil
 		}
-		lastSaveFolder[ac] = dest
+		lastMoveFolder[ac] = dest
 		name := f.name
 		create := false
 		if _, ok := ac.FolderInfo(dest); !ok && len(ac.Folders) > 0 {
 			create = true
 		}
 		if deleteAfter && a.deleteModel(ac) != config.DeleteMark {
-			// Save is a move: the server copies first, then removes. It
+			// The server copies first, then removes. It
 			// waits as D does (moves.go), so U can undo it.
-			return a.queueMove(f, &move{uids: uids, dest: dest, create: create, label: fmt.Sprintf("%q", dest), key: "S"})
+			return a.queueMove(f, &move{uids: uids, dest: dest, create: create, label: fmt.Sprintf("%q", dest), key: "M"})
 		}
 		if deleteAfter {
 			// Pine: the original is marked deleted; quit can remove it

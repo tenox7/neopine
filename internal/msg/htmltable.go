@@ -226,10 +226,12 @@ func (r *htmlRenderer) cellLines(n *html.Node) []string {
 	if r.linkIdx == nil {
 		r.linkIdx = map[string]int{}
 	}
-	sub := &htmlRenderer{styled: r.styled, links: r.links, linkIdx: r.linkIdx, images: r.images, hold: 1}
+	sub := &htmlRenderer{styled: r.styled, marks: r.marks, links: r.links, linkIdx: r.linkIdx, images: r.images, hold: 1,
+		curLink: r.curLink, startLink: r.curLink} // a table in a link: its text is the link too
 	sub.walk(n)
 	sub.flushLine()
 	r.links = sub.links
+	r.wrote += sub.wrote
 	for i := len(r.images); i < len(sub.images); i++ {
 		r.pending = append(r.pending, i) // placed by the table that holds the cell
 	}
@@ -244,7 +246,7 @@ func (r *htmlRenderer) cellLines(n *html.Node) []string {
 }
 
 // wrapCell wraps the lines of a cell to width; each line closes the
-// styles it opens, so the next column starts plain.
+// styles and the link it opens, so the next column starts plain.
 func wrapCell(lines []string, width int) []string {
 	var out []string
 	for _, l := range lines {
@@ -253,7 +255,7 @@ func wrapCell(lines []string, width int) []string {
 			continue
 		}
 		for _, p := range WrapLine(l, width) {
-			out = append(out, p+StyleClose(StyleAfter(0, p)))
+			out = append(out, p+StyleClose(StyleAfter(0, p))+LinkClose(LinkAfter(0, p)))
 		}
 	}
 	return out

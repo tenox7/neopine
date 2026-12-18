@@ -222,8 +222,8 @@ var options = []option{
 	{name: "mouse", desc: "use the mouse", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.Mouse, true) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.Mouse, v) }},
-	{name: "images", desc: "full-size view of a picture: in the terminal (auto, sixel, kitty, iterm) or external (image-viewer)",
-		choices: []string{"auto", "sixel", "kitty", "iterm", "external"},
+	{name: "images", desc: "pictures: off = none; external = full size in image-viewer; auto, sixel, kitty, iterm = the way the terminal shows them",
+		choices: config.ImageModes,
 		get:     func(c *config.Config) string { return c.General.Images },
 		set:     func(c *config.Config, v string) error { c.General.Images = v; return nil }},
 	{name: "web-images", desc: "pictures of HTML mail on the web: always, ask (Y loads them), never; a load tells the sender you read the mail",
@@ -270,7 +270,7 @@ var options = []option{
 	{name: "delete-model", desc: "what D does: trash (move to Trash), mark (Pine), remove (for good); accounts can override", choices: config.DeleteModels,
 		get: func(c *config.Config) string { return c.General.DeleteModel },
 		set: func(c *config.Config, v string) error { c.General.DeleteModel = v; return nil }},
-	{name: "undo-seconds", desc: "seconds U can undo D and S (the mail moves after them); 0 = no wait, no undo",
+	{name: "undo-seconds", desc: "seconds U can undo D and M (the mail moves after them); 0 = no wait, no undo",
 		get: func(c *config.Config) string { return strconv.Itoa(c.UndoWait()) },
 		set: func(c *config.Config, v string) error {
 			if strings.TrimSpace(v) == "" { // D: the default
@@ -434,6 +434,20 @@ func (s *ConfigScreen) save(a *App, o *option, v string) tea.Cmd {
 			set.release()
 		}
 		a.execs.Add(1) // those on the terminal go
+	}
+	if o.name == "images" {
+		// A message below this screen shows its pictures, or loses
+		// them (off), when the user comes back to it.
+		for _, sc := range a.stack {
+			switch sc := sc.(type) {
+			case *ViewerScreen:
+				sc.rebuild()
+			case *IndexScreen:
+				if sc.pv != nil {
+					sc.pv.rebuild()
+				}
+			}
+		}
 	}
 	a.imgZoom = a.cfg.General.ImageZoom
 	if o.name == "ui" && v != "auto" {

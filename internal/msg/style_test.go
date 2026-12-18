@@ -30,12 +30,12 @@ func TestHTMLStyles(t *testing.T) {
 
 func TestStyleRuns(t *testing.T) {
 	got := StyleRuns("a \x01b \x03c\x02 d\x04")
-	want := []Run{{"a ", 0}, {"b ", Bold}, {"c", Bold | Italic}, {" d", Italic}}
+	want := []Run{{"a ", 0, 0}, {"b ", Bold, 0}, {"c", Bold | Italic, 0}, {" d", Italic, 0}}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("StyleRuns = %q, want %q", got, want)
+		t.Errorf("StyleRuns = %+v, want %+v", got, want)
 	}
 	if got := StyleRuns(""); len(got) != 1 || got[0].Text != "" {
-		t.Errorf("StyleRuns(\"\") = %q", got)
+		t.Errorf("StyleRuns(\"\") = %+v", got)
 	}
 	if got := StripStyle("\x01a\x02 \x05b\x06"); got != "a b" {
 		t.Errorf("StripStyle = %q", got)

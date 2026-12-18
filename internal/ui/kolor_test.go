@@ -163,7 +163,7 @@ func TestOldColorKeys(t *testing.T) {
 func kolorApp(t *testing.T, general string) (*testApp, *KolorScreen) {
 	t.Helper()
 	ta := newTestApp(t, general)
-	ta.key("m") // S is Save in the index
+	ta.key("f2") // M is Move in the index
 	ta.key("s")
 	ta.key("k")
 	s, ok := ta.a.top().(*KolorScreen)

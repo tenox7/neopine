@@ -126,7 +126,7 @@ func removeAccount(a *App, ac *Account) {
 	if err := a.creds.RemoveSaved(ac.Cfg); err != nil {
 		a.debugf("keychain: %v", err)
 	}
-	// Moves that wait (D, S) go first, as at quit; then the store closes.
+	// Moves that wait (D, M) go first, as at quit; then the store closes.
 	moves := a.movesOf(ac)
 	if st := ac.Store; st != nil {
 		go func() {

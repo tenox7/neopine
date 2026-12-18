@@ -330,11 +330,11 @@ func TestLiveDelete(t *testing.T) {
 		}
 	})
 
-	t.Run("save/S moves", func(t *testing.T) {
+	t.Run("move/M moves", func(t *testing.T) {
 		f := lv.folders(t, 2, 0)
 		ta := lv.app(t, "", f)
 		uid := ta.cur()
-		ta.key("s")
+		ta.key("m")
 		ta.typeText(f.trash)
 		lv.want(t, f.trash, 1, 0)
 		if ta.leftDeleted() {
@@ -343,16 +343,16 @@ func TestLiveDelete(t *testing.T) {
 		}
 		lv.want(t, f.src, 1, 0)
 		if slices.Contains(lv.uids(f.src), uid) {
-			t.Fatal("save left the message")
+			t.Fatal("the move left the message")
 		}
 	})
 
-	t.Run("save/S to a new folder moves", func(t *testing.T) {
+	t.Run("move/M to a new folder moves", func(t *testing.T) {
 		f := lv.folders(t, 2, 0)
 		dest := f.src + "-new"
 		t.Cleanup(func() { lv.other.DeleteFolder(context.Background(), dest) })
 		ta := lv.app(t, "", f)
-		ta.key("s")
+		ta.key("m")
 		ta.typeText(dest)
 		lv.want(t, dest, 1, 0)
 		if ta.leftDeleted() {
@@ -362,10 +362,10 @@ func TestLiveDelete(t *testing.T) {
 		lv.want(t, f.src, 1, 0)
 	})
 
-	t.Run("save/S in mark model, quit removes", func(t *testing.T) {
+	t.Run("move/M in mark model, quit removes", func(t *testing.T) {
 		f := lv.folders(t, 2, 0)
 		ta := lv.app(t, "delete_model = \"mark\"\nexpunge_on_quit = \"yes\"", f)
-		ta.key("s")
+		ta.key("m")
 		ta.typeText(f.trash)
 		// Stalwart shows the original's \Deleted mark on the copy too, until
 		// the original is expunged: count only.

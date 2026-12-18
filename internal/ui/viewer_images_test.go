@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -913,5 +914,81 @@ func TestViewerPicturesMarkdownHTML(t *testing.T) {
 	}
 	if ps.count("/one.png") != 1 || ps.total() != 1 {
 		t.Fatalf("loads: %d of one.png, %d in all", ps.count("/one.png"), ps.total())
+	}
+}
+
+// images = off: no picture in the text, nothing asked from the web, and
+// the keys for pictures say why.
+func TestViewerPicturesOff(t *testing.T) {
+	for _, kitty := range []bool{false, true} {
+		ta, v, ps := pictureViewer(t, "images = \"off\"\nweb_images = \"always\"\n", kitty, "")
+		ta.a.inlineKitty = false // as App does with images = off
+		v.rebuild()
+		ta.a.View()
+		for _, l := range v.lines {
+			if l.kind == lkImage {
+				t.Fatalf("kitty %v: a picture line with images = off: %q", kitty, l.text)
+			}
+		}
+		if ps.total() != 0 {
+			t.Errorf("kitty %v: requests with images = off: %v", kitty, ps.hits)
+		}
+		if strings.Contains(strings.Join(ta.raw, ""), "\x1b_G") {
+			t.Errorf("kitty %v: a picture went to the terminal with images = off", kitty)
+		}
+		if !strings.Contains(viewerText(v), "[Shop logo]") {
+			t.Errorf("kitty %v: the text of the picture (alt) is not there:\n%s", kitty, viewerText(v))
+		}
+		for _, k := range []string{"y", "]"} {
+			ta.a.status = ""
+			ta.key(k)
+			if !strings.Contains(ta.a.status, "Pictures are off") {
+				t.Errorf("kitty %v: key %q: status %q", kitty, k, ta.a.status)
+			}
+		}
+		if ps.total() != 0 {
+			t.Errorf("kitty %v: Y asked the web with images = off: %v", kitty, ps.hits)
+		}
+	}
+}
+
+// Setup, images: every value is in the list, off too, and the list goes
+// round. A message below Setup gets its pictures back when off ends.
+func TestSetupImagesCycle(t *testing.T) {
+	ta, v, _ := pictureViewer(t, "images = \"off\"\nweb_images = \"never\"\n", false, "")
+	a := ta.a
+	var opt *option
+	for i := range options {
+		if options[i].name == "images" {
+			opt = &options[i]
+		}
+	}
+	if opt == nil {
+		t.Fatal("Setup has no images option")
+	}
+	if got := opt.get(a.cfg); got != "off" || !slices.Contains(opt.choices, got) {
+		t.Fatalf("images = %q, in the list: %v (%v)", got, slices.Contains(opt.choices, got), opt.choices)
+	}
+	cs := &ConfigScreen{}
+	seen := map[string]bool{}
+	for range opt.choices {
+		ta.run(cs.change(a, opt))
+		seen[opt.get(a.cfg)] = true
+	}
+	if len(seen) != len(opt.choices) || !seen["off"] || !seen["auto"] || opt.get(a.cfg) != "off" {
+		t.Fatalf("the list does not go round through all values: %v, now %q", seen, opt.get(a.cfg))
+	}
+	// One step from off: the message shows the picture of the mail again.
+	if pictureRows(t, v, "[Shop logo]") != 0 {
+		t.Fatal("a picture with images = off")
+	}
+	ta.run(cs.change(a, opt))
+	ta.msg(nil)
+	a.View()
+	if got := opt.get(a.cfg); got != "auto" {
+		t.Fatalf("after off comes %q, want auto", got)
+	}
+	if pictureRows(t, v, "[Shop logo]") == 0 {
+		t.Errorf("no picture after images = auto:\n%s", viewerText(v))
 	}
 }

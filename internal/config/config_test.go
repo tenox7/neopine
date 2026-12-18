@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -105,5 +106,29 @@ func TestThemeColors(t *testing.T) {
 	os.WriteFile(path, []byte("theme = \"dark\"\n"), 0o600)
 	if _, err := Load(path); err == nil {
 		t.Error("theme = \"dark\": no error")
+	}
+}
+
+// The images setting: only values that Setup can show. Old names of off
+// become off; a value nobody knows becomes auto.
+func TestImageModes(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "auto", "auto": "auto", "sixel": "sixel", "kitty": "kitty", "iterm": "iterm", "external": "external",
+		"off": "off", "OFF": "off", "none": "off", "no": "off", "false": "off", "bogus": "auto",
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte("[general]\nimages = \""+in+"\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.General.Images != want {
+			t.Errorf("images = %q: got %q, want %q", in, c.General.Images, want)
+		}
+		if !slices.Contains(ImageModes, c.General.Images) {
+			t.Errorf("images = %q gives %q, which Setup does not list", in, c.General.Images)
+		}
 	}
 }

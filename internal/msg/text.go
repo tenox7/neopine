@@ -13,20 +13,21 @@ func Width(s string) int { return uniseg.StringWidth(s) }
 
 // WrapLine soft-wraps one line to width cells, breaking at spaces when it
 // can. Quote prefixes are repeated on continuation lines. A style (see
-// StyleRuns) open at a break goes on after the quote prefix.
+// StyleRuns) or a link open at a break goes on after the quote prefix.
 func WrapLine(line string, width int) []string {
 	out := wrapLine(line, width)
 	if len(out) < 2 || !strings.ContainsFunc(line, func(r rune) bool { return r < 0x80 && isMark(byte(r)) }) {
 		return out
 	}
 	var st Style
+	link := 0
 	for i, l := range out {
-		next := StyleAfter(st, l)
-		if st != 0 {
+		next, nextLink := StyleAfter(st, l), LinkAfter(link, l)
+		if st != 0 || link != 0 {
 			p := quotePrefix(l)
-			out[i] = p + StyleOpen(st) + l[len(p):]
+			out[i] = p + StyleOpen(st) + LinkOpen(link) + l[len(p):]
 		}
-		st = next
+		st, link = next, nextLink
 	}
 	return out
 }

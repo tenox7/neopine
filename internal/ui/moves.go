@@ -12,9 +12,9 @@ import (
 	"github.com/tenox7/neopine/internal/mail"
 )
 
-// Moves that wait. D (to Trash) and S (to a folder) take the messages out
+// Moves that wait. D (to Trash) and M (to a folder) take the messages out
 // of the view at once, but the server is told later: undo_seconds after
-// the last D, S or U. Until then U brings the last ones back, and nothing
+// the last D, M or U. Until then U brings the last ones back, and nothing
 // has happened to the mail. undo_seconds = 0: the server is told at once.
 //
 // The moves of one wait go to the server together, one command for each
@@ -25,7 +25,7 @@ import (
 //
 // A move is never a removal for good: that is purge.go, and it never waits.
 
-// move is one D or S: messages of one folder that go to another one.
+// move is one D or M: messages of one folder that go to another one.
 type move struct {
 	acct   *Account
 	folder string
@@ -35,7 +35,7 @@ type move struct {
 	local  *Account // dest is a folder of this local account (trash_folder = "local:NAME")
 	create bool     // make dest first (S to a new folder)
 	label  string   // dest in messages: Trash, or the name in quotes
-	key    string   // the key that made it: D or S
+	key    string   // the key that made it: D or M
 	now    bool     // it does not wait
 	at     time.Time
 
@@ -217,7 +217,7 @@ func (m *move) runLocal(ctx context.Context) {
 // handleMoveTick: the wait is over.
 func (a *App) handleMoveTick(m moveTickMsg) tea.Cmd {
 	if m.seq != a.moveSeq {
-		return nil // a later D, S or U started the wait again
+		return nil // a later D, M or U started the wait again
 	}
 	return a.startMoves(true)
 }
@@ -298,7 +298,7 @@ func (a *App) handleMovesDone(m movesDoneMsg) tea.Cmd {
 }
 
 // undoKey is U. A message marked deleted is unmarked, as in Pine (handled
-// is false: the caller does it). Else the last waiting D or S of the folder
+// is false: the caller does it). Else the last waiting D or M of the folder
 // is taken back: its messages show again and the cursor goes to them.
 func (a *App) undoKey(f *Folder, targets []mail.UID) (cmd tea.Cmd, undone, handled bool) {
 	if f == nil {
@@ -326,7 +326,7 @@ func (a *App) undoKey(f *Folder, targets []mail.UID) (cmd tea.Cmd, undone, handl
 	}
 	if l := a.lastMove; l != nil && l.acct == f.acct && l.folder == f.name && time.Since(l.at) < 10*time.Minute {
 		a.lastMove = nil
-		a.Status("Nothing to undo: the mail is in %s already. Open that folder and press S to move it back", l.label)
+		a.Status("Nothing to undo: the mail is in %s already. Open that folder and press M to move it back", l.label)
 		return nil, false, true
 	}
 	return nil, false, false

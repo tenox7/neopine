@@ -30,15 +30,22 @@ func FindLinks(text string) []string {
 // paragraphs, lists, quotes and tables become text, links are numbered and
 // listed at the end. Bold is *bold*, italic /italic/, underline _underline_,
 // struck through ~~struck~~. Data tables become aligned columns.
-func HTMLToText(src string) (string, []string) { return renderHTML(src, false) }
+func HTMLToText(src string) (string, []string) { return renderHTML(src, false, true) }
 
-// HTMLToStyled is HTMLToText with bold, italic, underline and strike as style
-// marks (see StyleRuns) for the screen.
-func HTMLToStyled(src string) (string, []string) { return renderHTML(src, true) }
+// HTMLToStyled is HTMLToText for the screen: bold, italic, underline and
+// strike are style marks (see StyleRuns), and the text of a link is the
+// link (Run.Link): no numbers, no list at the end. A link the mail draws
+// as a button has the Button style.
+func HTMLToStyled(src string) (string, []string) { return renderHTML(src, true, false) }
 
-func renderHTML(src string, styled bool) (string, []string) {
+// HTMLToStyledList is HTMLToStyled for a screen that cannot open a link:
+// the links are numbered and listed at the end, as in HTMLToText, so the
+// reader sees where they go.
+func HTMLToStyledList(src string) (string, []string) { return renderHTML(src, true, true) }
+
+func renderHTML(src string, styled, list bool) (string, []string) {
 	doc, err := html.Parse(strings.NewReader(src))
-	text, links, _ := renderDoc(doc, err, src, styled)
+	text, links, _ := renderDoc(doc, err, src, styled, list)
 	return text, links
 }
 
@@ -46,8 +53,8 @@ func renderHTML(src string, styled bool) (string, []string) {
 // the pictures of the HTML, with their lines in both texts.
 func renderBoth(src string) (text, styled string, links []string, images []Image) {
 	doc, err := html.Parse(strings.NewReader(src))
-	text, links, plain := renderDoc(doc, err, src, false)
-	styled, _, images = renderDoc(doc, err, src, true)
+	text, links, plain := renderDoc(doc, err, src, false, true)
+	styled, _, images = renderDoc(doc, err, src, true, false)
 	for i := range images {
 		images[i].TextLine = math.MaxInt
 		if i < len(plain) {
@@ -57,8 +64,11 @@ func renderBoth(src string) (text, styled string, links []string, images []Image
 	return text, styled, links, images
 }
 
-func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []string, []Image) {
-	r := &htmlRenderer{styled: styled}
+// renderDoc renders a parsed page. With list the links are numbers in the
+// text and a list at its end; else (styled only) the text of a link is
+// marked as the link.
+func renderDoc(doc *html.Node, err error, src string, styled, list bool) (string, []string, []Image) {
+	r := &htmlRenderer{styled: styled, marks: styled && !list}
 	if err != nil {
 		r.tokens(src)
 	} else {
@@ -79,7 +89,7 @@ func renderDoc(doc *html.Node, err error, src string, styled bool) (string, []st
 	} else {
 		text = strings.TrimRight(collapseBlank(r.out.String()), "\n")
 	}
-	if len(r.links) > 0 {
+	if len(r.links) > 0 && !r.marks {
 		var b strings.Builder
 		b.WriteString(text)
 		b.WriteString("\n\nLinks:\n")
@@ -146,9 +156,14 @@ type htmlRenderer struct {
 	counted int     // bytes of out that nl counts
 
 	styled bool          // write style marks, not *bold* and /italic/
+	marks  bool          // styled: the text of a link is marked as the link (no numbers, no list)
 	nest   map[Style]int // open elements per style
 	cur    Style         // style now
 	start  Style         // style at the start of line
+
+	curLink   int // styled: the link that is open (its number, from 1)
+	startLink int // the link open at the start of the line
+	wrote     int // pieces of text written: a link with none gets a name
 }
 
 func (r *htmlRenderer) prefix() string {
@@ -168,6 +183,7 @@ func (r *htmlRenderer) text(s string) {
 			r.line.WriteString(part)
 			r.content = r.content || part != ""
 		}
+		r.wrote++
 		return
 	}
 	fields := strings.Fields(s)
@@ -190,6 +206,7 @@ func (r *htmlRenderer) text(s string) {
 		r.space = false
 		r.line.WriteString(f)
 		r.content = true
+		r.wrote++
 	}
 	if endsSpace(s) {
 		r.space = true
@@ -209,19 +226,36 @@ func (r *htmlRenderer) flushLine() {
 	if !r.content {
 		r.place(false)
 		r.line.Reset()
-		r.start = r.cur
+		r.start, r.startLink = r.cur, r.curLink
 		return
 	}
 	r.place(true)
 	r.out.WriteString(r.prefix())
 	r.out.WriteString(StyleOpen(r.start))
+	r.out.WriteString(LinkOpen(r.startLink))
 	r.out.WriteString(r.line.String())
 	r.out.WriteString(StyleClose(r.cur))
+	r.out.WriteString(LinkClose(r.curLink))
 	r.out.WriteByte('\n')
 	r.line.Reset()
 	r.space = false
 	r.content = false
-	r.start = r.cur
+	r.start, r.startLink = r.cur, r.curLink
+}
+
+// linkOn and linkOff mark the text of a link (styled text only).
+func (r *htmlRenderer) linkOn(n int) {
+	if r.space && r.content {
+		r.line.WriteByte(' ') // the space before a link is not a part of it
+		r.space = false
+	}
+	r.line.WriteString(LinkOpen(n))
+	r.curLink = n
+}
+
+func (r *htmlRenderer) linkOff() {
+	r.line.WriteString(LinkClose(r.curLink))
+	r.curLink = 0
 }
 
 // styleOn and styleOff mark the start and end of a styled element.
@@ -288,7 +322,7 @@ func (r *htmlRenderer) newline() {
 	if !r.content {
 		r.place(false)
 		r.line.Reset()
-		r.start = r.cur
+		r.start, r.startLink = r.cur, r.curLink
 		r.out.WriteString(strings.TrimRight(r.prefix(), " "))
 		r.out.WriteByte('\n')
 		return
@@ -365,8 +399,52 @@ func (r *htmlRenderer) walk(n *html.Node) {
 	if st != 0 {
 		r.styleOn(st)
 	}
+	// On the screen the text of a link is the link. A link in a link is
+	// not HTML: the outer one stays.
+	link, button, href := 0, false, ""
+	if r.marks && n.DataAtom == atom.A {
+		if href = linkHref(n); href != "" {
+			// Every link gets its number, as in the plain text.
+			if k := r.addLink(href); r.curLink == 0 {
+				link, button = k, isButton(n)
+			}
+		}
+	}
+	wrote := r.wrote
+	if button {
+		r.block() // a button has a line of its own
+	}
+	if link != 0 {
+		r.linkOn(link)
+	}
+	if button {
+		r.styleOn(Button)
+		r.line.WriteByte(' ') // the room at its sides is a part of the button
+	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		r.walk(c)
+	}
+	if link != 0 && r.wrote == wrote {
+		r.space = false    // white space in the link is not its text
+		r.text(noTextLink) // a picture with no name, or nothing: still a link
+	}
+	if link != 0 {
+		if host := otherSite(textOf(n), href); host != "" {
+			r.text(" [-> " + host + "]") // the text names one site, the link opens another
+		}
+	}
+	if button {
+		r.space = false
+		if r.content {
+			r.line.WriteByte(' ')
+		}
+		r.styleOff(Button)
+	}
+	if link != 0 {
+		r.linkOff()
+	}
+	if button {
+		r.block()
 	}
 	if after != "" {
 		r.line.WriteString(after)
@@ -376,6 +454,19 @@ func (r *htmlRenderer) walk(n *html.Node) {
 		r.styleOff(st)
 	}
 	r.close(n)
+}
+
+// noTextLink stands for a link that has no text to show.
+const noTextLink = "[link]"
+
+// linkHref returns where an <a> goes: "" for none, a place in the page
+// or a script.
+func linkHref(n *html.Node) string {
+	href := strings.TrimSpace(attr(n, "href"))
+	if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(strings.ToLower(href), "javascript:") {
+		return ""
+	}
+	return href
 }
 
 // open handles the start of an element and returns text to wrap its content.
@@ -423,9 +514,9 @@ func (r *htmlRenderer) open(n *html.Node) (before, after string) {
 			atom.S: "~~", atom.Strike: "~~", atom.Del: "~~"}[n.DataAtom]
 		return m, m
 	case atom.A:
-		href := strings.TrimSpace(attr(n, "href"))
-		if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(strings.ToLower(href), "javascript:") {
-			return "", ""
+		href := linkHref(n)
+		if href == "" || r.marks {
+			return "", "" // walk marks the text of the link
 		}
 		txt := strings.TrimSpace(textOf(n))
 		if txt == href || "mailto:"+txt == href {

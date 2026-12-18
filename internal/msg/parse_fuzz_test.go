@@ -3,7 +3,6 @@ package msg
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,9 +88,9 @@ func watchdog(n int) (stop func()) {
 func checkParsed(t *testing.T, p *Parsed) {
 	t.Helper()
 	checkClean(t, "Text", p.Text, "\n\t")
-	checkClean(t, "Styled", p.Styled, "\n\t\x01\x02\x03\x04\x05\x06\x07\x08")
+	checkClean(t, "Styled", p.Styled, "\n\t"+styleMarks)
 	if p.Styled != "" {
-		checkStyledLike(t, p.Text, p.Styled)
+		checkStyledLike(t, p.Text, p.Styled, p.Links)
 	}
 	checkClean(t, "Subject", p.Subject, "")
 	checkClean(t, "MessageID", p.MessageID, "")
@@ -150,28 +149,49 @@ func checkName(t *testing.T, n string) {
 
 // checkStyledLike checks Styled is Text with marks for *bold* etc.: the
 // same words, and every line closes its styles.
-func checkStyledLike(t *testing.T, text, styled string) {
+// styleMarks are the control characters styled text may have.
+const styleMarks = "\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19"
+
+func checkStyledLike(t *testing.T, text, styled string, links []string) {
 	t.Helper()
 	for _, l := range strings.Split(styled, "\n") {
-		if StyleAfter(0, l) != 0 {
-			t.Fatalf("styled line leaves a style open: %q", l)
+		if StyleAfter(0, l) != 0 || LinkAfter(0, l) != 0 {
+			t.Fatalf("styled line leaves a style or a link open: %q", l)
+		}
+		for _, r := range StyleRuns(l) {
+			if r.Link < 0 || r.Link > len(links) {
+				t.Fatalf("link %d of %d in %q", r.Link, len(links), l)
+			}
 		}
 	}
 	// The same letters. Their order may differ in a table: it wraps its
 	// cells, and cuts long words, at other places where *bold* markers
 	// make the plain text wider.
-	norm := func(s string) string {
-		r := []rune(strings.Map(func(r rune) rune {
-			if strings.ContainsRune("*/_>~-", r) || unicode.IsSpace(r) {
-				return -1
+	count := func(s string) map[rune]int {
+		m := map[rune]int{}
+		for _, r := range StripStyle(s) {
+			if !strings.ContainsRune("*/_>~-", r) && !unicode.IsSpace(r) {
+				m[r]++
 			}
-			return r
-		}, StripStyle(s)))
-		slices.Sort(r)
-		return string(r)
+		}
+		return m
 	}
-	if a, b := norm(text), norm(styled); a != b {
-		t.Fatalf("Styled and Text differ:\ntext   %q\nstyled %q", a, b)
+	// The styled text has the text of a link as the link. The plain text
+	// has a number after it, and the list of the links at its end. A link
+	// with no text has a name in the styled text.
+	// So the counts of the letters of links, and of the marks around
+	// them, may differ; all other letters are the same.
+	a, b := count(text), count(styled)
+	urls := strings.ToLower(strings.Join(links, "")) + strings.Join(links, "")
+	for r, n := range b {
+		if n > a[r] && !strings.ContainsRune("[]"+noTextLink+urls, r) {
+			t.Fatalf("Styled has %d of %q, Text has %d:\ntext   %q\nstyled %q", n, r, a[r], text, styled)
+		}
+	}
+	for r, n := range a {
+		if n > b[r] && !strings.ContainsRune("Links:[]0123456789"+urls, r) {
+			t.Fatalf("Text has %d of %q, Styled has %d:\ntext   %q\nstyled %q", n, r, b[r], text, styled)
+		}
 	}
 }
 

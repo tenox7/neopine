@@ -27,5 +27,5 @@ Pictures of a message show in its text. `V`, then Return on a picture, shows it 
 | all others | none | half blocks | external viewer |
 
 Half blocks are coarse pictures made of colored characters.
-NeoPine asks the terminal which protocol it has. To set it by hand: `images = "kitty"`, `"sixel"`, `"iterm"` or `"external"` in the config.
+NeoPine asks the terminal which protocol it has. To set it by hand: `images = "kitty"`, `"sixel"`, `"iterm"` or `"external"` in the config. `images = "off"`: no pictures.
 NeoPine for Windows does not ask the terminal: set `images = "sixel"` in Windows Terminal.

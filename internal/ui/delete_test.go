@@ -50,7 +50,7 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	t.Setenv("NEOPINE_CACHE_DIR", filepath.Join(dir, "cache"))
 	path := filepath.Join(dir, "config.toml")
 	if !strings.Contains(general, "undo_seconds") {
-		// D and S tell the server at once: most tests look at the server
+		// D and M tell the server at once: most tests look at the server
 		// right after the key. undo_test.go tests the wait.
 		general = "undo_seconds = 0\n" + general
 	}
@@ -178,6 +178,8 @@ func (ta *testApp) key(k string) {
 		code = tea.KeyPgDown
 	case "esc":
 		code = tea.KeyEscape
+	case "f2":
+		code = tea.KeyF2
 	}
 	km := tea.KeyPressMsg{Code: code}
 	if len(k) == 1 {
@@ -313,16 +315,80 @@ func TestSaveMoves(t *testing.T) {
 	ta := newTestApp(t, "")
 	uid := ta.cur()
 	archive := len(ta.uids("Archive"))
-	ta.key("s")
+	ta.key("m")
 	for _, r := range "Archive" {
 		ta.key(string(r))
 	}
 	ta.key("enter")
 	if slices.Contains(ta.uids("INBOX"), uid) {
-		t.Fatal("save left the message in INBOX")
+		t.Fatal("the move left the message in INBOX")
 	}
 	if got := len(ta.uids("Archive")); got != archive+1 {
 		t.Fatalf("Archive: %d, want %d", got, archive+1)
+	}
+}
+
+// M is Move in the index and in the viewer (Pine: S, Save). The main menu
+// has F2 there, and S is Setup, as on the other screens.
+func TestMoveKeys(t *testing.T) {
+	ta := newTestApp(t, "")
+	a := ta.a
+	check := func(where string) {
+		t.Helper()
+		top := a.top()
+		var move, menu bool
+		for _, k := range top.Keys(a) {
+			move = move || (k.Label == "M" && k.Name == "Move")
+			menu = menu || (k.Label == "F2" && k.Name == "Main Menu" && k.bind() == "f2")
+			if k.Name == "Save" || (k.Label == "M" && k.Name != "Move") {
+				t.Errorf("%s: the key menu has %s %s", where, k.Label, k.Name)
+			}
+		}
+		if !move || !menu {
+			t.Errorf("%s: the key menu has M Move %v, F2 Main Menu %v", where, move, menu)
+		}
+		ta.key("s")
+		if _, ok := a.top().(*SetupScreen); !ok || a.prompt != nil {
+			t.Fatalf("%s: S gave %T, prompt %v", where, a.top(), a.prompt != nil)
+		}
+		ta.key("<")
+		if a.top() != top {
+			t.Fatalf("%s: < from Setup gave %T", where, a.top())
+		}
+		ta.key("m")
+		if a.prompt == nil || !strings.HasPrefix(a.prompt.Label, "MOVE to folder") || a.top() != top {
+			t.Fatalf("%s: M gave prompt %v, screen %T", where, a.prompt, a.top())
+		}
+		ta.key("esc")
+		if a.prompt != nil {
+			t.Fatalf("%s: Esc left the question", where)
+		}
+	}
+	inbox, archive := len(ta.uids("INBOX")), len(ta.uids("Archive"))
+	check("index")
+	ta.key("f2")
+	if _, ok := a.top().(*MainMenu); !ok {
+		t.Fatalf("F2 in the index gave %T", a.top())
+	}
+	ta.key("i")
+	ta.key("enter")
+	if _, ok := a.top().(*ViewerScreen); !ok {
+		t.Fatalf("Return gave %T", a.top())
+	}
+	check("viewer")
+	if got := len(ta.uids("INBOX")); got != inbox {
+		t.Fatalf("INBOX has %d, want %d: a key moved mail", got, inbox)
+	}
+	// M in the viewer moves the message.
+	uid := a.top().(*ViewerScreen).uid
+	ta.key("m")
+	ta.typeText("Archive")
+	if slices.Contains(ta.uids("INBOX"), uid) || len(ta.uids("Archive")) != archive+1 {
+		t.Fatalf("M in the viewer: INBOX %d, Archive %d", len(ta.uids("INBOX")), len(ta.uids("Archive")))
+	}
+	ta.key("f2")
+	if _, ok := a.top().(*MainMenu); !ok {
+		t.Fatalf("F2 gave %T", a.top())
 	}
 }
 
@@ -368,7 +434,7 @@ func TestDeleteModelPerAccount(t *testing.T) {
 func TestSaveToNewFolderMoves(t *testing.T) {
 	ta := newTestApp(t, "")
 	n := len(ta.uids("INBOX"))
-	ta.key("s")
+	ta.key("m")
 	for _, r := range "Brand New" {
 		ta.key(string(r))
 	}
@@ -385,13 +451,13 @@ func TestSaveMarkModelQuitRemoves(t *testing.T) {
 	ta := newTestApp(t, "delete_model = \"mark\"\nexpunge_on_quit = \"yes\"")
 	n := len(ta.uids("INBOX"))
 	uid := ta.cur()
-	ta.key("s")
+	ta.key("m")
 	for _, r := range "Archive" {
 		ta.key(string(r))
 	}
 	ta.key("enter")
 	if got := len(ta.uids("INBOX")); got != n {
-		t.Fatal("save in mark model removed the original")
+		t.Fatal("M in the mark model removed the original")
 	}
 	ta.key("q")
 	if slices.Contains(ta.uids("INBOX"), uid) {

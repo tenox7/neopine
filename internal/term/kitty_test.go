@@ -135,9 +135,10 @@ func TestInlineKitty(t *testing.T) {
 		{"iterm", map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app"}, "auto", false},
 		{"kitty, sixel wanted", map[string]string{"TERM": "xterm-kitty"}, "sixel", false},
 		{"kitty, iterm wanted", map[string]string{"TERM": "xterm-kitty"}, "iterm", false},
-		// external and off are about the full-size view, not the text.
+		// external is about the full-size view, not the text. off is
+		// no pictures at all.
 		{"kitty, external", map[string]string{"TERM": "xterm-kitty"}, "external", true},
-		{"kitty, off", map[string]string{"TERM": "xterm-kitty", "KITTY_WINDOW_ID": "1"}, "off", true},
+		{"kitty, off", map[string]string{"TERM": "xterm-kitty", "KITTY_WINDOW_ID": "1"}, "off", false},
 		{"kitty, no value", map[string]string{"TERM": "xterm-kitty"}, "", true},
 		{"kitty in tmux, off", map[string]string{"TERM": "tmux-256color", "KITTY_WINDOW_ID": "1", "TMUX": "/tmp/x"}, "off", false},
 		{"xterm, off", map[string]string{"TERM": "xterm-256color"}, "off", false},

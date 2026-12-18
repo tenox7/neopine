@@ -146,7 +146,7 @@ func TestPreviewRead(t *testing.T) {
 		t.Fatal("a tick for another message marked it")
 	}
 	// The tick while another screen is on top: nothing.
-	ta.key("m")
+	ta.key("f2")
 	ta.msg(previewTickMsg{seq: s.pvSeq, uid: next, read: true})
 	if a.folder.Flags(next).Has(mail.FlagSeen) {
 		t.Fatal("a tick marked a message while the main menu was on the screen")
