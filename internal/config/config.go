@@ -72,6 +72,10 @@ type General struct {
 	// percent. 100 (default): one pixel of the picture is one pixel of
 	// the screen. The [ and ] keys change it while NeoPine runs.
 	ImageZoom int `toml:"image_zoom"`
+	// LinkLength: a web address in the message text shows its site and
+	// this many characters more, then "...". The link opens whole.
+	// Default 20; 0 = every address shows whole.
+	LinkLength *int `toml:"link_length"`
 	// BackupDir: where B (main menu) and "neopine backup" put the copies
 	// of all mail; default DataDir()/backup. BackupFormat: eml (default)
 	// or a mailbox format (maildir, mbox, ...). A backup keeps the format
@@ -431,6 +435,23 @@ func (c *Config) UndoWait() int {
 		return DefaultUndoSeconds
 	}
 	return min(max(0, *p), 3600)
+}
+
+// DefaultLinkLength is link_length when it is not set. MaxLinkLength is
+// its limit.
+const (
+	DefaultLinkLength = 20
+	MaxLinkLength     = 2000
+)
+
+// LinkLen returns how many characters of a web address the message text
+// shows after its site (link_length). 0 = the whole address.
+func (c *Config) LinkLen() int {
+	p := c.General.LinkLength
+	if p == nil {
+		return DefaultLinkLength
+	}
+	return min(max(0, *p), MaxLinkLength)
 }
 
 // LocalTrashPrefix in trash_folder puts deleted mail in a folder of the

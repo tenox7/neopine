@@ -182,6 +182,9 @@ Links:    Tab and Shift+Tab select links, Return opens the selected one;
           goes.  "name.com [-> other.net]": the text names one site,
           the link opens another.  The terminal gets the links too
           (OSC 8), so its own way to open or copy a link works.
+          A long web address shows its site and 20 characters more,
+          then "...".  The link opens whole.  Setup > Config:
+          link-length is the number of characters, 0 = whole addresses.
           Web links open with the "browser" command in Setup > Config
           (default: open on macOS, xdg-open on Linux).
 Pictures: the pictures of an HTML message show in the text: the real

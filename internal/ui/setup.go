@@ -246,6 +246,20 @@ var options = []option{
 			c.General.ImageZoom = n
 			return nil
 		}},
+	{name: "link-length", desc: "a web address is cut this many characters after its site; 0 = no cut; the link opens whole",
+		get: func(c *config.Config) string { return strconv.Itoa(c.LinkLen()) },
+		set: func(c *config.Config, v string) error {
+			if strings.TrimSpace(v) == "" { // D: the default
+				c.General.LinkLength = nil
+				return nil
+			}
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || n < 0 || n > config.MaxLinkLength {
+				return fmt.Errorf("want a number from 0 (whole) to %d", config.MaxLinkLength)
+			}
+			c.General.LinkLength = &n
+			return nil
+		}},
 	{name: "image-viewer", desc: "command that opens images, e.g. open -a Preview (default: system)",
 		get: func(c *config.Config) string { return c.General.ImageViewer },
 		set: func(c *config.Config, v string) error { c.General.ImageViewer = v; return nil }},

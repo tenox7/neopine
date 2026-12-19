@@ -11,6 +11,8 @@ image_zoom = 100            # size of the pictures in the message text, in perce
                             # 100 = one picture pixel is one screen pixel. The [ and ] keys change it.
 web_images = "always"       # pictures of HTML mail on the web: always | ask (Y loads them) | never.
                             # A load tells the sender that you read the mail.
+link_length = 20            # a web address in the message text shows its site and this many characters more,
+                            # then "...". The link opens whole. 0 = whole addresses.
 # browser = "open -a Safari"         # opens web links (default: open, xdg-open)
 charset = "auto"            # auto (the locale) | utf-8 | ascii | latin1 | iso-8859-2 | koi8-r | cp437...
 html = "prefer-text"        # text | prefer-text | prefer-html

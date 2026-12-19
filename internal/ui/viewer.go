@@ -81,6 +81,7 @@ type ViewerScreen struct {
 	links    map[int][]linkSpan // by line (index of lines), the lines drawn last
 	allLinks []string
 	hrefs    []string // styled text: link n of a run (msg.Run.Link) goes to hrefs[n-1]
+	linkLen  int      // link_length of the layout: web addresses are cut to it (msg.ShortLinks)
 	linkSel  int      // selected link (Tab), -1 none
 
 	imgs *imageSet // the pictures of the message (images.go)
@@ -452,7 +453,17 @@ func (s *ViewerScreen) build(a *App, w int) {
 	s.hrefs = nil
 	if p.Styled != "" {
 		body = p.Styled
-		s.hrefs = p.Links
+		s.hrefs = slices.Clip(p.Links) // shortLink adds to it: not into the message
+	}
+	s.linkLen = a.cfg.LinkLen()
+	cut := map[string]int{} // the number of each web address that was cut
+	shortLink := func(url string) int {
+		if n, ok := cut[url]; ok {
+			return n
+		}
+		s.hrefs = append(s.hrefs, url)
+		cut[url] = len(s.hrefs)
+		return len(s.hrefs)
 	}
 	// The pictures by the line of the text they belong to (-1 = before
 	// the first line). A line that begins with a picture has its
@@ -512,7 +523,9 @@ func (s *ViewerScreen) build(a *App, w int) {
 		if sig {
 			kind = lkSig
 		}
-		lines, links := msg.WrapLinks(strings.ReplaceAll(raw, "\t", "        "), w-1)
+		// A long web address shows cut, as a link that opens it whole.
+		raw = msg.ShortLinks(strings.ReplaceAll(raw, "\t", "        "), s.linkLen, shortLink)
+		lines, links := msg.WrapLinks(raw, w-1)
 		for i, l := range lines {
 			v := vline{kind: kind, text: l, quote: quote, src: n + 1}
 			if links != nil {
@@ -657,6 +670,9 @@ func (s *ViewerScreen) View(a *App, w, h int) []string {
 	}
 	if s.c == nil {
 		return []string{"", centered("[Fetching message...]", w)}
+	}
+	if s.width != 0 && s.linkLen != a.cfg.LinkLen() {
+		s.rebuild() // Setup changed link-length
 	}
 	if s.width != w {
 		s.build(a, w)

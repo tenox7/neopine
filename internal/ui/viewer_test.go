@@ -20,13 +20,19 @@ const (
 		"AB6GEMX2ZBCKUWLMA3HT4BT56D6RFBFGORXXA2LDOOJIFJLWMFWHKZNKGE2DONJQGA2DAMJWUR2HS4DFVJZGK4DPONUXI33S" +
 		"PGBKK5TBNR2WLKRWHE3TOMJRGEZTAMFEOR4XAZNFNFZXG5LFVJQXI5DSNFRHK5DFOOKIFJLWMFWHKZNEORZHKZNE" +
 		"NZQW2ZN3ORUHEZLBMRPXAYLSORUWG2LQMFXHIX3BMN2GS5TJOR4YFJLWMFWHKZNEORZHKZNENZQW2ZNOO5QXIY3I"
+
+	// The links as the screen shows them with link_length = 20 (the
+	// default): the site and 20 characters more. linkBody is short: whole.
+	shownSig  = "https://github.com/someone/project/iss..."
+	shownLong = "https://github.com/notifications/unsub..."
 )
 
 // linkViewer opens a message with a link in the text, a link in the
 // signature and a link longer than the screen is wide, as GitHub sends.
-func linkViewer(t *testing.T) (*testApp, *ViewerScreen) {
+// general: lines for the config ("link_length = 0": the links show whole).
+func linkViewer(t *testing.T, general string) (*testApp, *ViewerScreen) {
 	t.Helper()
-	ta := newTestApp(t, "")
+	ta := newTestApp(t, general)
 	var body strings.Builder
 	body.WriteString("See " + linkBody + " first.\r\n")
 	for i := 0; i < 40; i++ {
@@ -97,7 +103,17 @@ func (ta *testApp) click(v *ViewerScreen, row, x int) string {
 // A click opens a link: in the text, in the signature, and when the
 // message is scrolled.
 func TestViewerLinkClick(t *testing.T) {
-	ta, v := linkViewer(t)
+	for _, tt := range []struct{ name, general, sig string }{
+		{"cut", "", shownSig},
+		{"whole", "link_length = 0\n", linkSig},
+	} {
+		t.Run(tt.name, func(t *testing.T) { testViewerLinkClick(t, tt.general, tt.sig) })
+	}
+}
+
+// sig: the link of the signature as the screen shows it.
+func testViewerLinkClick(t *testing.T, general, sig string) {
+	ta, v := linkViewer(t, general)
 	if got := ta.click(v, rowOf(t, v, linkBody), 6); got != linkBody {
 		t.Errorf("link in the text, at the top: opened %q", got)
 	}
@@ -106,7 +122,7 @@ func TestViewerLinkClick(t *testing.T) {
 	if v.top == 0 {
 		t.Fatal("the message did not scroll")
 	}
-	if got := ta.click(v, rowOf(t, v, linkSig), 10); got != linkSig {
+	if got := ta.click(v, rowOf(t, v, sig), 10); got != linkSig {
 		t.Errorf("link in the signature, scrolled: opened %q", got)
 	}
 	// A click next to a link opens nothing.
@@ -123,9 +139,10 @@ func TestViewerLinkClick(t *testing.T) {
 	}
 }
 
-// A link longer than the screen wraps: every part opens the whole link.
+// link_length = 0: a link longer than the screen wraps, and every part
+// opens the whole link.
 func TestViewerLongLink(t *testing.T) {
-	ta, v := linkViewer(t)
+	ta, v := linkViewer(t, "link_length = 0\n")
 	ta.key("end")
 	ta.a.View()
 	first := rowOf(t, v, "Unsubscribe from this thread")
@@ -156,8 +173,9 @@ func TestViewerLongLink(t *testing.T) {
 
 // Tab goes to each link once, shows it on the screen, and Enter opens it.
 func TestViewerLinkTab(t *testing.T) {
-	ta, v := linkViewer(t)
+	ta, v := linkViewer(t, "")
 	want := []string{linkBody, linkSig, linkLong}
+	shown := []string{linkBody, shownSig, shownLong}
 	if len(v.allLinks) != len(want) {
 		t.Fatalf("links %q, want %q", v.allLinks, want)
 	}
@@ -167,10 +185,170 @@ func TestViewerLinkTab(t *testing.T) {
 		if v.linkSel != i || v.allLinks[i] != u {
 			t.Fatalf("Tab %d: link %d %q, want %q", i+1, v.linkSel, v.allLinks[v.linkSel], u)
 		}
-		row := rowOf(t, v, u[:min(40, len(u))])
+		row := rowOf(t, v, shown[i])
 		if row < v.top || row >= v.top+v.height {
 			t.Errorf("Tab %d: the link is on line %d, the screen shows %d to %d", i+1, row, v.top, v.top+v.height-1)
 		}
+	}
+}
+
+// A long web address in plain text shows its site and link_length more
+// characters. The cut text is the link: a click, Tab and the terminal
+// (OSC 8) get the whole address.
+func TestViewerShortLink(t *testing.T) {
+	ta, v := linkViewer(t, "")
+	ta.key("end")
+	ta.a.View()
+	row := rowOf(t, v, "Unsubscribe from this thread")
+	const before = "Unsubscribe from this thread: "
+	if got, want := msg.StripStyle(v.lines[row].text), before+shownLong; got != want {
+		t.Fatalf("the line of the long link is %q, want %q", got, want)
+	}
+	if next := msg.StripStyle(v.lines[row+1].text); !strings.HasPrefix(next, "You are receiving") {
+		t.Errorf("the line after the long link is %q: the link is not on one line", next)
+	}
+	for _, l := range v.lines {
+		if strings.Contains(l.text, linkLong[len(linkLong)-20:]) {
+			t.Errorf("the screen shows the end of the long link: %q", l.text)
+		}
+	}
+	// A click on the first and the last cell of the cut text opens the
+	// whole link; a click before and after it opens nothing.
+	x0 := len(before)
+	for _, x := range []int{x0, x0 + len(shownLong) - 1} {
+		if got := ta.click(v, row, x); got != linkLong {
+			t.Errorf("a click at column %d opened %q", x, got)
+		}
+	}
+	for _, x := range []int{x0 - 1, x0 + len(shownLong)} {
+		if got := ta.click(v, row, x); got != "" {
+			t.Errorf("a click at column %d, next to the link, opened %q", x, got)
+		}
+	}
+	line := v.renderLine(ta.a, row, "")
+	if !strings.Contains(line, "\x1b]8;") || !strings.Contains(line, linkLong) {
+		t.Errorf("the terminal does not get the whole link: %q", line)
+	}
+	// Tab selects it and Return opens it whole.
+	for i := 0; i < 3; i++ {
+		ta.key("tab")
+	}
+	if v.linkSel != 2 || v.allLinks[v.linkSel] != linkLong {
+		t.Fatalf("Tab 3 selected link %d of %q", v.linkSel, v.allLinks)
+	}
+	if sel := v.renderLine(ta.a, row, linkLong); sel == line {
+		t.Error("the selected link is drawn as before")
+	}
+	// A link that is short already is not changed.
+	if got := msg.StripStyle(v.lines[rowOf(t, v, linkBody)].text); got != "See "+linkBody+" first." {
+		t.Errorf("the short link shows as %q", got)
+	}
+}
+
+// Setup, link-length: the message on the screen follows the new value at
+// once, and keeps its place.
+func TestViewerLinkLength(t *testing.T) {
+	ta, v := linkViewer(t, "")
+	ta.key("end")
+	ta.a.View()
+	lines := len(v.lines)
+	top := msg.StripStyle(v.lines[v.top].text)
+	set := func(val string) {
+		t.Helper()
+		for _, o := range options {
+			if o.name != "link-length" {
+				continue
+			}
+			if err := o.set(ta.a.cfg, val); err != nil {
+				t.Fatalf("link-length = %q: %v", val, err)
+			}
+			ta.a.View()
+			return
+		}
+		t.Fatal("Setup has no link-length option")
+	}
+	set("0")
+	if len(v.lines) <= lines {
+		t.Fatalf("link-length = 0: %d lines, as before", len(v.lines))
+	}
+	rowOf(t, v, linkSig)
+	if got := msg.StripStyle(v.lines[v.top].text); got != top {
+		t.Errorf("the top line is %q, was %q", got, top)
+	}
+	set("5")
+	if got := msg.StripStyle(v.lines[rowOf(t, v, "Unsubscribe")].text); !strings.HasSuffix(got, ": https://github.com/noti...") {
+		t.Errorf("link-length = 5: %q", got)
+	}
+	set("") // the default
+	if len(v.lines) != lines {
+		t.Errorf("the default again: %d lines, want %d", len(v.lines), lines)
+	}
+	rowOf(t, v, shownLong)
+	for _, bad := range []string{"-1", "x", "2001"} {
+		for _, o := range options {
+			if o.name == "link-length" && o.set(ta.a.cfg, bad) == nil {
+				t.Errorf("link-length took %q", bad)
+			}
+		}
+	}
+}
+
+// HTML mail: a link whose text is its long address, and a long address
+// in the text that is no link, show cut too. Each opens whole.
+func TestViewerHTMLShortLink(t *testing.T) {
+	const (
+		href  = "https://www.example.com/track/" + "0123456789abcdef0123456789abcdef0123456789abcdef"
+		plain = "https://docs.example.net/paste/" + "fedcba9876543210fedcba9876543210fedcba9876543210"
+	)
+	ta := newTestApp(t, "")
+	raw := "From: Example <no-reply@mail.example.com>\r\nTo: you@neopine.example\r\nSubject: html long links\r\n" +
+		"Message-ID: <htmllong@example.org>\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\n" +
+		"MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" +
+		`<html><body><p>Open <a href="` + href + `">` + href + `</a> now.</p><p>Or paste ` + plain + ` there.</p></body></html>`
+	if err := ta.ac.Store.Append(context.Background(), "INBOX", []byte(raw), nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ta.run(ta.a.openCmd(ta.ac, "INBOX", true, false))
+	f := ta.a.folder
+	f.cur = -1
+	for i := 0; i < f.Count(); i++ {
+		if e := f.EnvAt(i); e != nil && e.Subject == "html long links" {
+			f.cur = i
+		}
+	}
+	if f.cur < 0 {
+		t.Fatal("the test message is not in the index")
+	}
+	ta.key("enter")
+	v, ok := ta.a.top().(*ViewerScreen)
+	if !ok {
+		t.Fatalf("the viewer did not open: %T", ta.a.top())
+	}
+	ta.a.View()
+	for _, tt := range []struct{ line, shown, url string }{
+		{"Open https://www.example.com/track/0123456789abc... now.", "https://www.example.com/track/0123456789abc...", href},
+		{"Or paste https://docs.example.net/paste/fedcba9876543... there.", "https://docs.example.net/paste/fedcba9876543...", plain},
+	} {
+		row := rowOf(t, v, tt.shown)
+		if got := msg.StripStyle(v.lines[row].text); got != tt.line {
+			t.Errorf("the line is %q, want %q", got, tt.line)
+		}
+		x := colOf(t, v, row, tt.shown)
+		for _, at := range []int{x, x + len(tt.shown) - 1} {
+			if got := ta.click(v, row, at); got != tt.url {
+				t.Errorf("%q: a click at column %d opened %q", tt.shown, at, got)
+			}
+		}
+		if got := ta.click(v, row, x+len(tt.shown)+1); got != "" {
+			t.Errorf("%q: a click after it opened %q", tt.shown, got)
+		}
+		if line := v.renderLine(ta.a, row, ""); !strings.Contains(line, tt.url) {
+			t.Errorf("%q: the terminal does not get the whole link: %q", tt.shown, line)
+		}
+	}
+	// The message itself keeps its links: the layout adds to a copy.
+	if l := v.c.parsed.Links; len(l) != 1 || l[0] != href {
+		t.Errorf("the links of the message are %q", l)
 	}
 }
 
