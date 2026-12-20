@@ -336,10 +336,32 @@ func (a *App) zoom() int {
 	return max(zoomSteps[0], min(a.imgZoom, zoomSteps[len(zoomSteps)-1]))
 }
 
-// boxOf is the box of a picture on this screen, now.
-func (a *App) boxOf(im *vimage) picBox {
+// picSpace is the room the pictures of this viewer have: columns and
+// text lines. The preview pane has less than the screen.
+func (s *ViewerScreen) picSpace(a *App) (w, bodyH int) {
+	if s.picW > 0 && s.picH > 0 {
+		return s.picW, s.picH
+	}
+	return a.w, a.bodyHeight()
+}
+
+// setPicSpace gives the viewer the room of its pane. A new size lays
+// the pictures out again.
+func (s *ViewerScreen) setPicSpace(w, bodyH int) {
+	if s.picW == w && s.picH == bodyH {
+		return
+	}
+	s.picW, s.picH = w, bodyH
+	if s.imgs != nil {
+		s.rebuild()
+	}
+}
+
+// boxOf is the box of a picture in this viewer, now.
+func (s *ViewerScreen) boxOf(a *App, im *vimage) picBox {
 	cw, ch := a.cellSize()
-	return pictureBox(im, a.w, a.bodyHeight(), cw, ch, a.inlineKitty, a.zoom())
+	w, bodyH := s.picSpace(a)
+	return pictureBox(im, w, bodyH, cw, ch, a.inlineKitty, a.zoom())
 }
 
 // bodyHeight is the number of lines a screen has for its text.
@@ -415,8 +437,9 @@ func renderPicture(img image.Image, b picBox) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// loadImage returns the command that loads picture i of a set.
-func (a *App) loadImage(set *imageSet, i int) tea.Cmd {
+// loadImage returns the command that loads picture i of a set, for a
+// place of w columns and bodyH text lines.
+func (a *App) loadImage(set *imageSet, i, w, bodyH int) tea.Cmd {
 	im := set.imgs[i]
 	im.state, im.err = imgLoading, nil
 	if set.ctx == nil {
@@ -428,7 +451,7 @@ func (a *App) loadImage(set *imageSet, i int) tea.Cmd {
 	a.imgLoads = set
 	ctx, sem, client, gen := set.ctx, a.imgSem, a.webimg, set.gen
 	info, part, attach := im.info, im.part, im.attach
-	w, bodyH, kitty, zoom := a.w, a.bodyHeight(), a.inlineKitty, a.zoom()
+	kitty, zoom := a.inlineKitty, a.zoom()
 	cw, ch := a.cellSize()
 	return func() tea.Msg {
 		select {
@@ -532,11 +555,12 @@ func (s *ViewerScreen) startImages(a *App) tea.Cmd {
 		return nil
 	}
 	mode := a.cfg.General.WebImages
+	w, bodyH := s.picSpace(a)
 	var cmds []tea.Cmd
 	web := 0
 	for i, im := range set.imgs {
-		if im.state != imgWait {
-			continue
+		if im.state != imgWait || (s.preview && im.attach) {
+			continue // the preview does not show the attachments
 		}
 		if im.info.Web() && !im.attach {
 			if mode == "never" || (mode != "always" && !set.asked) {
@@ -544,7 +568,7 @@ func (s *ViewerScreen) startImages(a *App) tea.Cmd {
 			}
 			web++
 		}
-		cmds = append(cmds, a.loadImage(set, i))
+		cmds = append(cmds, a.loadImage(set, i, w, bodyH))
 	}
 	if web > 0 {
 		a.Status("Loading %s from the web...", plural2(web, "1 picture", "%d pictures"))
@@ -626,12 +650,19 @@ func (s *ViewerScreen) syncImages(a *App) tea.Cmd {
 		if im.state != imgReady {
 			continue
 		}
-		box := a.boxOf(im)
+		if s.preview && im.attach {
+			continue
+		}
+		box := s.boxOf(a, im)
 		if box.cols == 0 || (im.id != 0 && im.box == box) {
 			continue
 		}
 		if im.id != 0 {
+			// The terminal has it for another place (the same message in
+			// the preview pane and on the whole screen): the lines drawn
+			// for that place are old.
 			gone = append(gone, im.id)
+			s.rebuild()
 		}
 		im.id, im.box, im.shown = a.nextImageID(set), box, false
 		j := job{im: im, id: im.id, box: box}
@@ -748,21 +779,25 @@ func (a *App) dropImages() tea.Cmd {
 		if set != nil {
 			a.imgShown = nil
 			seq := a.forgetImages(set)
-			for _, sc := range a.stack {
-				if v, ok := sc.(*ViewerScreen); ok && v.imgs == set {
-					v.rebuild() // its lines have the old IDs
-				}
-			}
+			a.rebuildViewers(set) // their lines have the old IDs
 			if seq != "" {
 				return tea.Raw(seq)
 			}
 		}
 		return nil
 	}
+	// A viewer in the stack shows its pictures. The preview pane shows
+	// them only while the index is the screen the user sees: the
+	// terminal holds the pictures of one message.
 	shown := func(set *imageSet) bool {
 		return slices.ContainsFunc(a.stack, func(sc Screen) bool {
-			v, ok := sc.(*ViewerScreen)
-			return ok && v.imgs == set
+			switch sc := sc.(type) {
+			case *ViewerScreen:
+				return sc.imgs == set
+			case *IndexScreen:
+				return sc.pv != nil && sc.pv.imgs == set && a.top() == Screen(sc)
+			}
+			return false
 		})
 	}
 	if a.imgLoads != nil && !shown(a.imgLoads) {
@@ -773,10 +808,29 @@ func (a *App) dropImages() tea.Cmd {
 		return nil
 	}
 	a.imgShown = nil
-	if seq := a.forgetImages(set); seq != "" {
+	seq := a.forgetImages(set)
+	a.rebuildViewers(set) // a preview under another screen: its lines have the old IDs
+	if seq != "" {
 		return tea.Raw(seq)
 	}
 	return nil
+}
+
+// rebuildViewers lays out again every viewer that has the pictures of a
+// set: the viewers in the stack, and the preview panes.
+func (a *App) rebuildViewers(set *imageSet) {
+	for _, sc := range a.stack {
+		switch sc := sc.(type) {
+		case *ViewerScreen:
+			if sc.imgs == set {
+				sc.rebuild()
+			}
+		case *IndexScreen:
+			if sc.pv != nil && sc.pv.imgs == set {
+				sc.pv.rebuild()
+			}
+		}
+	}
 }
 
 // forgetImages returns the escape codes that remove the pictures of a
@@ -811,7 +865,7 @@ func (a *App) ImageCleanup() string {
 // and its lines. A picture that the terminal does not have yet gives
 // empty lines, which keep its place.
 func (s *ViewerScreen) pictureBlock(a *App, im *vimage, w int) (int, []string) {
-	b := a.boxOf(im)
+	b := s.boxOf(a, im)
 	if a.inlineKitty {
 		if im.shown && im.id != 0 && im.box == b {
 			return b.cols, term.KittyRows(im.id, b.cols, b.rows)
@@ -902,6 +956,8 @@ func (s *ViewerScreen) imageNote(a *App) string {
 	}
 	wait, failed := set.count(imgWait, true), set.count(imgFailed, false)
 	switch mode := a.cfg.General.WebImages; {
+	case wait > 0 && mode == "ask" && !set.asked && s.preview:
+		// The preview has no Y key: its own note says Return (previewHead).
 	case wait > 0 && mode == "ask" && !set.asked:
 		if wait == 1 {
 			return "[ 1 web picture is not shown. Y loads it from the web ]"

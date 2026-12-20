@@ -21,7 +21,10 @@ type IndexScreen struct {
 	// The preview pane (preview.go).
 	pv     *ViewerScreen // the message under the cursor; nil = none
 	pvRows int           // rows of the preview; 0 = no preview
-	pvSeq  int           // counts the messages the preview showed: older ticks do nothing
+	// pvMissed: the tick that marks the message of the preview as read
+	// and shows its pictures came while another screen was on top.
+	pvMissed bool
+	pvSeq    int // counts the messages the preview showed: older ticks do nothing
 
 	// The panes (panes.go).
 	lay       paneLayout  // where the panes are on the screen
@@ -285,7 +288,7 @@ func (s *IndexScreen) Fetch(a *App) tea.Cmd {
 	} else {
 		uids = f.Need(s.top-s.height, s.top+2*s.height)
 	}
-	cmds := []tea.Cmd{s.syncPreview(a), s.syncFolders(a)}
+	cmds := []tea.Cmd{s.syncPreview(a), s.previewPictures(a), s.syncFolders(a)}
 	for len(uids) > 0 {
 		n := min(500, len(uids))
 		cmds = append(cmds, a.envelopesCmd(f, uids[:n]))

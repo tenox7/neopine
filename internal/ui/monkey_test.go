@@ -172,6 +172,14 @@ var (
 		tea.KeyLeft, tea.KeyRight, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeySpace, tea.KeyInsert}
 )
 
+// preview returns the preview pane on the screen, or nil.
+func (m *monkeyRun) preview() *ViewerScreen {
+	if s, ok := m.ta.a.top().(*IndexScreen); ok {
+		return s.pv
+	}
+	return nil
+}
+
 // event sends one random event.
 func (m *monkeyRun) event() {
 	r := m.rnd
@@ -183,6 +191,12 @@ func (m *monkeyRun) event() {
 		msg = moveTickMsg{seq: m.ta.a.moveSeq - r.IntN(2)}
 	case m.undo && len(m.ta.a.moves) > 0 && r.IntN(4) == 0:
 		msg = tea.KeyPressMsg{Code: 'u', Text: "u"}
+	case m.preview() != nil && r.IntN(10) == 0:
+		// The message stayed in the preview pane (the timer of 2
+		// seconds): it is marked as read and its pictures load. Or an
+		// old timer fires.
+		s := m.ta.a.top().(*IndexScreen)
+		msg = previewTickMsg{seq: s.pvSeq - r.IntN(2), uid: m.preview().uid, read: true}
 	case n < 40:
 		c := monkeyCmds[r.IntN(len(monkeyCmds))]
 		msg = tea.KeyPressMsg{Code: c, Text: string(c)}

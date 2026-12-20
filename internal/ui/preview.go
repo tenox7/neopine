@@ -14,9 +14,13 @@ import (
 // The preview pane (preview = true in the config): the index shows the
 // text of the selected message below the list, or at its right
 // (panes.go has the places of the panes). It is a ViewerScreen in
-// preview mode: the text only, no pictures (a picture on the web would
-// tell its sender that the mail was read, for each line the cursor
-// passes).
+// preview mode: the text, without the header and the attachments.
+//
+// The pictures in the text come when the message has stayed in the
+// preview for previewReadDelay, the time after which it is marked as
+// read (the user chose this on 2026-12-19). A picture on the web tells
+// its sender that the mail was read: a message the cursor only passes
+// loads none.
 
 const (
 	// previewFetchDelay: the cursor must rest this long on a message
@@ -24,7 +28,7 @@ const (
 	// at once.
 	previewFetchDelay = 200 * time.Millisecond
 	// previewReadDelay: a message shown this long is marked as read, as
-	// one that was opened.
+	// one that was opened, and its pictures load.
 	previewReadDelay = 2 * time.Second
 	// previewMinRows: a screen with fewer rows has no preview.
 	previewMinRows = 10
@@ -47,10 +51,17 @@ func (s *IndexScreen) syncPreview(a *App) tea.Cmd {
 	}
 	uid := f.UIDAt(f.cur)
 	if s.pv != nil && s.pv.f == f && s.pv.uid == uid {
+		if s.pvMissed {
+			// Its tick came while another screen was on top: the wait
+			// starts again.
+			s.pvMissed = false
+			return s.readLater(a, s.pvSeq, uid)
+		}
 		return nil
 	}
 	s.pv = newViewer(f, uid)
 	s.pv.preview = true
+	s.pvMissed = false
 	s.pvSeq++
 	seq := s.pvSeq
 	if _, ok := msgCache[msgKey{f.acct, f.name, uid}]; ok {
@@ -62,12 +73,33 @@ func (s *IndexScreen) syncPreview(a *App) tea.Cmd {
 	return tea.Tick(previewFetchDelay, func(time.Time) tea.Msg { return previewTickMsg{seq: seq, uid: uid} })
 }
 
-// readLater marks the message as read when it stays in the preview.
+// readLater marks the message as read when it stays in the preview, and
+// shows its pictures then.
 func (s *IndexScreen) readLater(a *App, seq int, uid mail.UID) tea.Cmd {
-	if a.noTimers || a.folder == nil || a.folder.Flags(uid).Has(mail.FlagSeen) {
+	if a.noTimers || a.folder == nil {
 		return nil
 	}
+	if a.folder.Flags(uid).Has(mail.FlagSeen) && !s.previewHasPictures(a) {
+		return nil // nothing to do later
+	}
 	return tea.Tick(previewReadDelay, func(time.Time) tea.Msg { return previewTickMsg{seq: seq, uid: uid, read: true} })
+}
+
+// previewHasPictures reports whether the message in the preview has
+// pictures in its text that can show.
+func (s *IndexScreen) previewHasPictures(a *App) bool {
+	pv := s.pv
+	return pv != nil && pv.c != nil && a.picturesOn() && len(pv.c.parsed.Images) > 0
+}
+
+// previewPictures loads the pictures of the preview and gives them to
+// the terminal, once they are on (ViewerScreen.pics).
+func (s *IndexScreen) previewPictures(a *App) tea.Cmd {
+	if s.pv == nil || s.pvRows == 0 {
+		return nil
+	}
+	s.pv.setPicSpace(s.lay.pw, s.lay.ph)
+	return s.pv.Fetch(a)
 }
 
 // Update gets the message the preview asked for, and the ticks.
@@ -92,11 +124,18 @@ func (s *IndexScreen) Update(a *App, m tea.Msg) tea.Cmd {
 		return cmd
 	case previewTickMsg:
 		// A tick of a message the cursor left does nothing.
-		if m.seq != s.pvSeq || m.uid != s.pv.uid || a.top() != Screen(s) || a.folder != s.pv.f {
+		if m.seq != s.pvSeq || m.uid != s.pv.uid || a.folder != s.pv.f {
+			return nil
+		}
+		if a.top() != Screen(s) {
+			s.pvMissed = s.pvMissed || m.read // another screen is on top: later (syncPreview)
 			return nil
 		}
 		if m.read {
 			if s.pv.c != nil && s.pvRows > 0 {
+				// The message stayed: its pictures may load now
+				// (Fetch starts them, right after this).
+				s.pv.pics = s.previewHasPictures(a)
 				return a.markSeen(s.pv.f, m.uid)
 			}
 			return nil
@@ -104,6 +143,8 @@ func (s *IndexScreen) Update(a *App, m tea.Msg) tea.Cmd {
 		if s.pv.c == nil && s.pv.err == nil {
 			return s.pv.load(a)
 		}
+	case imageMsg, imagesSentMsg:
+		return s.pv.Update(a, m) // a picture of the preview is here: draw it
 	}
 	return nil
 }

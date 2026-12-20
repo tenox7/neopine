@@ -145,9 +145,12 @@ Preview:
   the next message.  PgDn and PgUp page the list.
   The mouse wheel over the list moves the selected line; over the
   preview it scrolls the text.  A click on a link opens it.
-  The preview is the text only: Return opens the message with its
-  header, its pictures and its attachments.
-  A message that stays in the preview for 2 seconds is marked as read.
+  The preview is the text: Return opens the message with its header
+  and its attachments.
+  A message that stays in the preview for 2 seconds is marked as read,
+  and the pictures in its text show then.  A message the cursor only
+  passes loads no picture from the web (a load tells the sender that
+  you read the mail).
   The bar above the text looks as the title bar.  Setup, Kolor gives it
   other colors (Preview: bar above text).
   At the right of the list, a message takes two lines of the list: the

@@ -74,15 +74,20 @@ type ViewerScreen struct {
 	top    int
 	height int
 	full   bool // all headers
-	// preview: this is the preview pane of the index (preview.go): the
-	// text only, no header, no pictures, and the message is not marked
-	// as read by the load.
-	preview  bool
-	links    map[int][]linkSpan // by line (index of lines), the lines drawn last
-	allLinks []string
-	hrefs    []string // styled text: link n of a run (msg.Run.Link) goes to hrefs[n-1]
-	linkLen  int      // link_length of the layout: web addresses are cut to it (msg.ShortLinks)
-	linkSel  int      // selected link (Tab), -1 none
+	// preview: this is the preview pane of the index (preview.go): no
+	// header, and the message is not marked as read by the load. Its
+	// pictures come only when the message has stayed there (pics): a
+	// picture on the web tells its sender that the mail was read.
+	preview bool
+	pics    bool // preview: the pictures are on
+	// picW, picH: the columns and text lines the pictures have room in.
+	// 0 = those of the screen (a pane is smaller).
+	picW, picH int
+	links      map[int][]linkSpan // by line (index of lines), the lines drawn last
+	allLinks   []string
+	hrefs      []string // styled text: link n of a run (msg.Run.Link) goes to hrefs[n-1]
+	linkLen    int      // link_length of the layout: web addresses are cut to it (msg.ShortLinks)
+	linkSel    int      // selected link (Tab), -1 none
 
 	imgs *imageSet // the pictures of the message (images.go)
 	// keep: the next layout puts the text line keepSrc (and keepOff
@@ -165,7 +170,7 @@ func (s *ViewerScreen) Update(a *App, m tea.Msg) tea.Cmd {
 
 // Fetch loads the pictures of the message and gives them to the terminal.
 func (s *ViewerScreen) Fetch(a *App) tea.Cmd {
-	if s.c == nil {
+	if s.c == nil || (s.preview && !s.pics) {
 		return nil
 	}
 	if s.imgs == nil {
@@ -174,7 +179,7 @@ func (s *ViewerScreen) Fetch(a *App) tea.Cmd {
 			cachePut(msgKey{s.f.acct, s.f.name, s.uid}, *s.c)
 		}
 		s.imgs = s.c.imgs
-		s.width = 0
+		s.rebuild() // the preview may be scrolled already: the text stays
 		a.keepImages(s.imgs)
 	}
 	return tea.Batch(s.startImages(a), s.syncImages(a))
@@ -474,6 +479,9 @@ func (s *ViewerScreen) build(a *App, w int) {
 	bodyLines := strings.Split(body, "\n")
 	if s.imgs != nil && a.picturesOn() {
 		for _, im := range s.imgs.imgs {
+			if s.preview && im.attach {
+				continue // the preview is the text: Return shows the attachments
+			}
 			n := im.info.TextLine
 			if p.Styled != "" {
 				n = im.info.Line
@@ -623,13 +631,31 @@ func (s *ViewerScreen) previewHead(a *App, w int) {
 	if n := len(p.Attachments); n > 0 {
 		more = append(more, plural2(n, "1 attachment", "%d attachments"))
 	}
-	if n := len(p.Images); n > 0 && a.picturesOn() {
+	if n := s.previewHidden(a); n > 0 {
 		more = append(more, plural2(n, "1 picture", "%d pictures"))
 	}
 	if len(more) > 0 {
 		note := "[ " + strings.Join(more, ", ") + ": Return opens the message ]"
 		s.lines = append(s.lines, vline{kind: lkPart, text: "  " + msg.Truncate(note, max(10, w-3), "...")}, vline{kind: lkBody})
 	}
+}
+
+// previewHidden counts the pictures in the text that the preview will
+// not show: those on the web that web_images does not let it load. The
+// others come by themselves when the message stays in the preview.
+func (s *ViewerScreen) previewHidden(a *App) int {
+	if !a.picturesOn() || s.c == nil {
+		return 0
+	}
+	set := s.c.imgs
+	if set == nil {
+		set = newImageSet(s.c.parsed)
+	}
+	mode := a.cfg.General.WebImages
+	if mode == "always" || (mode != "never" && set.asked) {
+		return 0
+	}
+	return set.count(imgWait, true)
 }
 
 // box adds a line-drawn box (DEC line drawing on a VT terminal).

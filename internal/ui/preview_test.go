@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
+	"github.com/tenox7/neopine/internal/term"
+	"github.com/tenox7/neopine/internal/webimage"
 )
 
 // previewApp opens the index of the demo INBOX with the preview pane. The
@@ -347,31 +350,308 @@ func TestPreviewMouse(t *testing.T) {
 
 // TestPreviewNotes: what the preview leaves out, it tells.
 func TestPreviewNotes(t *testing.T) {
-	ta, s := previewApp(t, "")
+	ta, s := previewApp(t, "web_images = \"ask\"\n")
+	// The picture of this message is a part of it: it comes by itself
+	// (TestPreviewPictures). The attachments do not.
 	ta.subjectAt("Photo from the coast")
 	text := strings.Join(ta.screen()[11:], "\n")
-	if !strings.Contains(text, "[ 2 attachments, 1 picture: Return opens the message ]") || strings.Contains(text, "Parts/Attachments") {
+	if !strings.Contains(text, "[ 2 attachments: Return opens the message ]") || strings.Contains(text, "Parts/Attachments") {
 		t.Errorf("a message with attachments and a picture:\n%s", text)
 	}
-	// An HTML message with pictures: its text, a note, and no picture.
+	// An HTML message with pictures on the web, which the preview does
+	// not load with web_images = ask: its text, a note, and no picture.
 	raw := "From: Shop <shop@example.org>\r\nSubject: with pictures\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n" +
 		"<p>Text of the shop.</p><img src=\"https://img.example/a.png\" alt=\"A\"><img src=\"https://img.example/b.png\">"
 	if err := ta.ac.Store.Append(context.Background(), "INBOX", []byte(raw), nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	ta.run(ta.a.openCmd(ta.ac, "INBOX", true, false))
-	ta.subjectAt("with pictures")
-	text = strings.Join(ta.screen()[11:], "\n")
-	if !strings.Contains(text, "[ 2 pictures: Return opens the message ]") || !strings.Contains(text, "Text of the shop.") {
-		t.Errorf("a message with pictures:\n%s", text)
-	}
-	if s.pv.imgs != nil {
-		t.Error("the preview loads pictures")
-	}
-	for _, l := range s.pv.lines {
-		if l.kind == lkImage {
-			t.Fatal("a picture line in the preview")
+	uid := ta.subjectAt("with pictures")
+	check := func(when string) {
+		t.Helper()
+		text = strings.Join(ta.screen()[11:], "\n")
+		if !strings.Contains(text, "[ 2 pictures: Return opens the message ]") || !strings.Contains(text, "Text of the shop.") {
+			t.Errorf("%s, a message with pictures:\n%s", when, text)
 		}
+		if strings.Contains(text, "Y loads") {
+			t.Errorf("%s: the preview names the Y key, which it does not have:\n%s", when, text)
+		}
+		for _, l := range s.pv.lines {
+			if l.kind == lkImage {
+				t.Fatalf("%s: a picture line in the preview", when)
+			}
+		}
+	}
+	check("at once")
+	if s.pv.imgs != nil {
+		t.Error("the preview has pictures before the message stayed")
+	}
+	ta.msg(previewTickMsg{seq: s.pvSeq, uid: uid, read: true})
+	ta.a.View()
+	check("after 2 seconds")
+}
+
+// previewPictureApp opens the index with the preview on the picture mail
+// (pictureMail: a logo in the mail, a data: picture, two pictures and a
+// tracking pixel on the web, one image attachment).
+func previewPictureApp(t *testing.T, general string, kitty bool) (*testApp, *IndexScreen, *pictureServer, mail.UID) {
+	t.Helper()
+	ta, s := previewApp(t, general)
+	ps := newPictureServer(t)
+	client := webimage.New()
+	client.AllowLocal = true // the test server is on this computer
+	ta.a.webimg = client
+	ta.a.inlineKitty = kitty
+	ta.a.cellW, ta.a.cellH = 10, 20
+	if err := ta.ac.Store.Append(context.Background(), "INBOX", pictureMail(ps.URL, ""), nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ta.run(ta.a.openCmd(ta.ac, "INBOX", true, false))
+	uid := ta.subjectAt("pictures")
+	if s.pv == nil || s.pv.c == nil || s.pv.uid != uid {
+		t.Fatalf("the preview does not show the picture mail: %+v", s.pv)
+	}
+	return ta, s, ps, uid
+}
+
+// previewPictureLines counts the picture lines of the preview.
+func previewPictureLines(s *IndexScreen) int {
+	n := 0
+	for _, l := range s.pv.lines {
+		if l.kind == lkImage && strings.TrimSpace(l.text) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestPreviewPictures: the pictures of a message come when it has stayed
+// in the preview for 2 seconds (the tick that marks it as read), not
+// before: a message the cursor passes asks nothing from the web.
+func TestPreviewPictures(t *testing.T) {
+	ta, s, ps, uid := previewPictureApp(t, "", false)
+	a := ta.a
+	// At once: the text, no picture, nothing asked.
+	if n := ps.total(); n != 0 {
+		t.Fatalf("the web server got %d requests at once: %v", n, ps.hits)
+	}
+	if s.pv.imgs != nil || s.pv.pics || previewPictureLines(s) != 0 {
+		t.Fatalf("the preview has pictures at once: imgs %v, %d lines", s.pv.imgs != nil, previewPictureLines(s))
+	}
+	text := strings.Join(ta.screen()[11:], "\n")
+	if !strings.Contains(text, "[ 2 attachments: Return opens the message ]") || strings.Contains(text, "pictures:") {
+		t.Errorf("the note of the preview:\n%s", text)
+	}
+	// A tick of an older message, and a tick with no "read": nothing.
+	ta.msg(previewTickMsg{seq: s.pvSeq - 1, uid: uid, read: true})
+	ta.msg(previewTickMsg{seq: s.pvSeq, uid: uid})
+	if ps.total() != 0 || s.pv.pics {
+		t.Fatalf("a tick that is not for this message loaded pictures: %v", ps.hits)
+	}
+	// The message stayed 2 seconds: read, and its pictures load.
+	ta.msg(previewTickMsg{seq: s.pvSeq, uid: uid, read: true})
+	a.View()
+	if !a.folder.Flags(uid).Has(mail.FlagSeen) {
+		t.Error("the message is not marked as read")
+	}
+	if ps.count("/one.png") != 1 || ps.count("/two.png") != 1 {
+		t.Errorf("web pictures asked: %v, want one.png and two.png once", ps.hits)
+	}
+	if ps.count("/track.gif") != 0 {
+		t.Error("the tracking pixel was asked for")
+	}
+	set := s.pv.imgs
+	if set == nil {
+		t.Fatal("the preview has no pictures after the tick")
+	}
+	ready := 0
+	for _, im := range set.imgs {
+		switch {
+		case im.attach && im.state != imgWait:
+			t.Errorf("the attachment %q was loaded for the preview (state %d)", im.info.Alt, im.state)
+		case im.state == imgReady:
+			ready++
+		}
+	}
+	if ready != 4 {
+		t.Errorf("%d pictures ready, want 4 (logo, data, one, two)", ready)
+	}
+	for _, alt := range []string{"[Shop logo]", "[Data picture]", "[Image of One]", "[Image of Two]"} {
+		if pictureRows(t, s.pv, alt) == 0 {
+			t.Errorf("no picture at %q", alt)
+		}
+	}
+	if text := viewerText(s.pv); strings.Contains(text, "photo.png  300x200") || strings.Contains(text, "V then Return") {
+		t.Errorf("the preview shows the attachment:\n%s", text[:min(len(text), 500)])
+	}
+	lines := ta.screen()
+	if got := strings.Join(lines[12:], "\n"); !strings.Contains(got, "▀") {
+		t.Errorf("no picture on the screen:\n%s", got)
+	}
+	if strings.Contains(strings.Join(lines[:10], "\n"), "▀") {
+		t.Error("a picture in the list of messages")
+	}
+	// The cursor leaves: the loads stop and the next message has none.
+	hits := ps.total()
+	ta.key("p")
+	a.View()
+	if s.pv.uid == uid || s.pv.pics || s.pv.imgs != nil {
+		t.Fatalf("the preview of the next message: uid %d, pics %v", s.pv.uid, s.pv.pics)
+	}
+	// Back on it: the text at once, the pictures after the tick again,
+	// and nothing is asked from the web a second time.
+	ta.subjectAt("pictures")
+	if s.pv.pics || previewPictureLines(s) != 0 {
+		t.Fatal("back on the message: pictures before the tick")
+	}
+	// It is read now. With timers it still gets the tick: for its pictures.
+	a.noTimers = false
+	if s.readLater(a, s.pvSeq, uid) == nil {
+		t.Error("no tick for a read message with pictures")
+	}
+	a.noTimers = true
+	ta.msg(previewTickMsg{seq: s.pvSeq, uid: uid, read: true})
+	a.View()
+	if previewPictureLines(s) == 0 {
+		t.Error("back on the message: no pictures after the tick")
+	}
+	if ps.total() != hits {
+		t.Errorf("the pictures were asked from the web again: %v", ps.hits)
+	}
+}
+
+// TestPreviewPicturesModes: web_images = ask and never load nothing from
+// the web in the preview; images = off shows no picture at all.
+func TestPreviewPicturesModes(t *testing.T) {
+	for _, tt := range []struct {
+		name, general string
+		rows          bool   // the pictures of the mail itself show
+		note          string // in the preview after the tick
+	}{
+		{"ask", "web_images = \"ask\"\n", true, "[ 2 attachments, 3 pictures: Return opens the message ]"},
+		{"never", "web_images = \"never\"\n", true, "[ 2 attachments, 3 pictures: Return opens the message ]"},
+		{"off", "images = \"off\"\n", false, "[ 2 attachments: Return opens the message ]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ta, s, ps, uid := previewPictureApp(t, tt.general, false)
+			ta.msg(previewTickMsg{seq: s.pvSeq, uid: uid, read: true})
+			ta.a.View()
+			if n := ps.total(); n != 0 {
+				t.Errorf("the web server got %d requests: %v", n, ps.hits)
+			}
+			if got := previewPictureLines(s) > 0; got != tt.rows {
+				t.Errorf("picture lines: %v, want %v", got, tt.rows)
+			}
+			if text := viewerText(s.pv); !strings.Contains(text, tt.note) || strings.Contains(text, "Y loads") {
+				t.Errorf("no note %q:\n%s", tt.note, text[:min(len(text), 400)])
+			}
+			if !ta.a.folder.Flags(uid).Has(mail.FlagSeen) {
+				t.Error("the message is not marked as read")
+			}
+		})
+	}
+}
+
+// TestPreviewPicturesKitty: on kitty the pictures of the preview go to
+// the terminal in a size that fits the pane, and leave it when the
+// cursor moves on or another screen covers the index. The full view of
+// the same message gets them in its own size.
+func TestPreviewPicturesKitty(t *testing.T) {
+	ta, s, _, uid := previewPictureApp(t, "", true)
+	a := ta.a
+	if sent := strings.Join(ta.raw, ""); strings.Contains(sent, "\x1b_G") {
+		t.Fatal("a picture went to the terminal before the message stayed")
+	}
+	ta.msg(previewTickMsg{seq: s.pvSeq, uid: uid, read: true})
+	a.View()
+	set := s.pv.imgs
+	shown := func() (n int, ids []int) {
+		for _, im := range set.imgs {
+			if im.shown && im.id != 0 {
+				n++
+				ids = append(ids, im.id)
+			}
+		}
+		return n, ids
+	}
+	if n, _ := shown(); n != 4 || a.imgShown != set {
+		t.Fatalf("%d pictures on the terminal, want 4; imgShown is this set: %v", n, a.imgShown == set)
+	}
+	sent := strings.Join(ta.raw, "")
+	for _, im := range set.imgs {
+		if im.attach {
+			continue
+		}
+		if im.state != imgReady {
+			continue
+		}
+		// The box fits the pane: its rows less 2, its columns less 4.
+		if im.box.rows > s.pvRows-2 || im.box.cols > s.lay.pw-4 {
+			t.Errorf("picture %q: box %dx%d in a pane of %dx%d", im.info.Alt, im.box.cols, im.box.rows, s.lay.pw, s.pvRows)
+		}
+		head := fmt.Sprintf("\x1b_Ga=T,U=1,f=100,q=2,i=%d,c=%d,r=%d,", im.id, im.box.cols, im.box.rows)
+		if strings.Count(sent, head) != 1 {
+			t.Errorf("picture %q was sent %d times", im.info.Alt, strings.Count(sent, head))
+		}
+	}
+	logo := set.imgs[0]
+	want := term.KittyRows(logo.id, logo.box.cols, logo.box.rows)
+	if row := firstPicture(t, s.pv, "[Shop logo]"); s.pv.lines[row].text != "  "+want[0] {
+		t.Errorf("the logo line is %q, want the cells of picture %d", s.pv.lines[row].text, logo.id)
+	}
+	// Return: the full view has the same pictures, also the attachment,
+	// and the terminal has each once.
+	ta.key("enter")
+	v, ok := a.top().(*ViewerScreen)
+	if !ok || v.preview {
+		t.Fatalf("Return: %T", a.top())
+	}
+	a.View()
+	if v.imgs != set || a.imgShown != set {
+		t.Fatal("the full view has another set of pictures")
+	}
+	if n, _ := shown(); n != 5 {
+		t.Errorf("%d pictures on the terminal in the full view, want 5", n)
+	}
+	// Back: the preview draws the pictures the terminal has now.
+	ta.key("<")
+	a.View()
+	ta.msg(nil)
+	a.View()
+	if _, ok := a.top().(*IndexScreen); !ok {
+		t.Fatalf("back: %T", a.top())
+	}
+	for _, im := range set.imgs {
+		if im.attach || im.state != imgReady {
+			continue
+		}
+		if !im.shown || im.id == 0 {
+			t.Errorf("back in the index: picture %q is not on the terminal", im.info.Alt)
+			continue
+		}
+		want := term.KittyRows(im.id, im.box.cols, im.box.rows)
+		found := false
+		for _, l := range s.pv.lines {
+			if l.kind == lkImage && strings.Contains(l.text, want[0]) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("back in the index: the preview does not draw picture %q with its ID %d", im.info.Alt, im.id)
+		}
+	}
+	// Another screen on top: the terminal lets the pictures go.
+	ta.raw = nil
+	ta.key("f2")
+	ta.msg(nil)
+	if a.imgShown != nil {
+		t.Error("the pictures stay on the terminal under the main menu")
+	}
+	if n, _ := shown(); n != 0 {
+		t.Errorf("%d pictures still marked as shown", n)
+	}
+	if !strings.Contains(strings.Join(ta.raw, ""), "\x1b_Ga=d") {
+		t.Errorf("no delete went to the terminal: %q", ta.raw)
 	}
 }
 
