@@ -230,11 +230,17 @@ func (m *monkeyRun) event() {
 		mo := tea.Mouse{X: r.IntN(max(1, m.ta.a.w+5)), Y: r.IntN(max(1, m.ta.a.h+5)), Button: tea.MouseLeft}
 		if s, ok := m.ta.a.top().(*IndexScreen); ok && r.IntN(2) == 0 {
 			// On a line between two panes: the mouse can move it.
-			switch l := s.lay; r.IntN(3) {
+			switch l := s.lay; r.IntN(4) {
 			case 0:
 				mo.X = l.fw
 			case 1:
 				mo.X = l.lx + l.lw
+			case 2:
+				// On the edge of the name column of the list.
+				if f := m.ta.a.folder; f != nil {
+					_, namex, namew, _ := indexCols(m.ta.a, f, l.lw)
+					mo.X = l.lx + namex + namew + r.IntN(nameGrab)
+				}
 			default:
 				mo.Y = l.lrows + 1 + r.IntN(2)
 			}

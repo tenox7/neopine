@@ -32,7 +32,7 @@ type IndexScreen struct {
 	inFolders bool        // the keys go to the folder pane
 	drag      paneDrag    // the line between two panes that follows the mouse now
 	dragMoved bool        // the mouse moved it: the new size is saved when the button goes up
-	dragOff   int         // rows from the line to the place the mouse took it
+	dragOff   int         // rows (the name column: columns) from the line to the place the mouse took it
 
 	// The last step to another folder with [ or ] (stepFolder).
 	stepFrom *Folder  // the folder that was open then
@@ -79,7 +79,8 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("*", "Flag"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
 		K("T", "TakeAddr"), K("E", "Export"), K("|", "Pipe"), K("G", "GotoFldr"),
 		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
-		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"), K("Q", "Quit"),
+		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"),
+		K("(", "NarrowName"), K(")", "WidenName"), K("Q", "Quit"),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -202,6 +203,8 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		s.toggleFolders(a)
 	case "~":
 		s.toggleSide(a)
+	case "(", ")":
+		s.sizeName(a, k == ")")
 	case "ctrl+r":
 		if f.acct.Offline {
 			a.Status("Trying %s again...", f.acct.Name())
@@ -435,6 +438,84 @@ func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
 	}
 }
 
+// The column of the sender's name in the one-line index. Names are
+// short and subjects are long: the name gets 30 percent of the line and
+// never more than nameColMax, the subject gets the rest. The user can
+// give the name another size (name_width): the ( and ) keys, and the
+// mouse on the size column between the name and the subject.
+const (
+	nameColMax  = 20 // the name when the user chose no size
+	nameColMin  = 4  // the keys and the mouse do not make the name narrower
+	subjColMin  = 10 // or the subject, while the line has the room
+	nameColStep = 2  // columns for one ( or )
+	// nameGrab: the mouse takes the edge of the name column here: the
+	// space after the name, the size, the space before the subject.
+	nameGrab = 1 + 7 + 1
+)
+
+// indexCols gives the columns of the one-line index in a list of w
+// columns: the width of the message number, the first column of the
+// sender's name, its width, and the width of the subject.
+func indexCols(a *App, f *Folder, w int) (numw, namex, namew, subjw int) {
+	numw = len(fmt.Sprint(f.Count()))
+	namex = 4 + 1 + numw + 1 + 7 + 1 // marks, number, date
+	rest := w - namex
+	namew = min(nameColMax, max(8, rest*30/100))
+	if n := a.cfg.General.NameWidth; n > 0 {
+		namew = nameClamp(n, rest)
+	}
+	return numw, namex, namew, max(0, rest-namew-nameGrab)
+}
+
+// nameClamp keeps a size of the name column in its limits. rest: the
+// columns of the line from the name on.
+func nameClamp(n, rest int) int {
+	return max(nameColMin, min(n, rest-nameGrab-subjColMin))
+}
+
+// sizeName makes the column of the sender's name narrower or wider (the
+// ( and ) keys), and keeps the size in the config.
+func (s *IndexScreen) sizeName(a *App, wider bool) {
+	f := a.folder
+	l := s.layout(a, a.w, max(1, a.h-4))
+	if l.per != 1 {
+		a.Status("The preview is at the right: the name has a line of its own. ~ puts the preview below")
+		return
+	}
+	_, namex, cur, _ := indexCols(a, f, l.lw)
+	n := cur - nameColStep
+	if wider {
+		n = cur + nameColStep
+	}
+	if n = nameClamp(n, l.lw-namex); n == cur {
+		if wider {
+			a.Status("The name column cannot be wider: the subject keeps %d columns", subjColMin)
+		} else {
+			a.Status("The name column cannot be narrower")
+		}
+		return
+	}
+	a.cfg.General.NameWidth = n
+	if s.saveConfig(a) {
+		a.Status("Name column: %d columns. ( makes it narrower, ) wider", n)
+	}
+}
+
+// nameEdge tells if the place x, y of the body is where the mouse takes
+// the edge of the name column, and how many columns it is from the edge.
+func (s *IndexScreen) nameEdge(a *App, x, y int) (off int, ok bool) {
+	f, l := a.folder, s.lay
+	if f == nil || l.per != 1 || y < 0 || y >= min(s.height, f.Count()-s.top) {
+		return 0, false
+	}
+	_, namex, namew, _ := indexCols(a, f, l.lw)
+	edge := l.lx + namex + namew
+	if x < edge || x >= edge+nameGrab || x >= l.lx+l.lw {
+		return 0, false
+	}
+	return x - edge, true
+}
+
 // indexLine formats one index line: status, number, date, from, size,
 // subject (Pine's default index format).
 func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
@@ -442,7 +523,7 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	uid := f.UIDAt(i)
 	e := f.EnvAt(i)
 	fl := f.Flags(uid)
-	numw := len(fmt.Sprint(f.Count()))
+	numw, _, fromw, subjw := indexCols(a, f, w)
 	mark, toMe, status, flag := indexMarks(a, f, uid, e, fl)
 	num := msg.PadLeft(fmt.Sprint(i+1), numw)
 
@@ -455,8 +536,6 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	}
 	date := indexDate(a, e.Date)
 	size := "(" + humanSize(e.Size) + ")"
-	rest := w - (4 + numw + 1 + 7 + 1)
-	fromw := max(8, rest*30/100)
 	from := e.FromDisplay()
 	if f.role == mail.RoleSent || f.role == mail.RoleDrafts || isFromMe(a, e) {
 		if len(e.To) > 0 {
@@ -471,7 +550,6 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	if e.Attachment {
 		subj = th.Icons.Attach + " " + subj
 	}
-	subjw := max(0, rest-fromw-1-8)
 	subj = msg.Truncate(subj, subjw, th.Icons.More)
 
 	base := th.Normal

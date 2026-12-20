@@ -140,6 +140,13 @@ Sizes: the mouse moves the lines between the panes.  Press the button
   on a line, move the mouse, let the button go.  NeoPine keeps the size.
   Two quick clicks on a line give back the size NeoPine chooses.
 
+Name column: ( makes the column of the sender's name narrower, )
+  wider.  The mouse does it too: press the button on the size of a
+  message, "(12K)", between the name and the subject, move the mouse,
+  let the button go.  NeoPine keeps the size.
+  Setup > Config: name-width is the number of columns; 0 is the size
+  NeoPine chooses (at most 20 columns: the subject gets the rest).
+
 Preview:
   Space and - page the text of the preview.  Space at its end goes to
   the next message.  PgDn and PgUp page the list.

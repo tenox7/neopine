@@ -347,6 +347,20 @@ var options = []option{
 	{name: "folder-pane", desc: "the index shows the folders in a column at the left (the \\ key in the index does the same)", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.FolderPane, false) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.FolderPane, v) }},
+	{name: "name-width", desc: "columns of the sender's name in the index; 0 = NeoPine chooses (at most 20); the ( and ) keys in the index and the mouse change it",
+		get: func(c *config.Config) string { return strconv.Itoa(c.General.NameWidth) },
+		set: func(c *config.Config, v string) error {
+			if strings.TrimSpace(v) == "" { // D: the default
+				c.General.NameWidth = 0
+				return nil
+			}
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || n < 0 || n > config.MaxNameWidth {
+				return fmt.Errorf("want a number from 0 (NeoPine chooses) to %d", config.MaxNameWidth)
+			}
+			c.General.NameWidth = n
+			return nil
+		}},
 	{name: "confirm-quit", desc: "ask before quitting", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.ConfirmQuit, true) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.ConfirmQuit, v) }},

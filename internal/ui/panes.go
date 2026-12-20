@@ -213,6 +213,7 @@ const (
 	dragFolders          // the line at the right of the folder pane
 	dragList             // the line between the list and the preview at its right
 	dragRows             // the line between the list and the preview below it
+	dragName             // the edge of the column of the sender's name in the list (index.go)
 )
 
 // grab tells which line is at a place of the screen. The bar of a
@@ -238,7 +239,16 @@ func (s *IndexScreen) DragStart(a *App, x, y int, double bool) bool {
 	}
 	d := s.lay.grab(x, y)
 	if d == dragNone {
-		return false
+		// The edge of the name column. The click selects the message
+		// too, as a click on any other place of its line. The second of
+		// two quick clicks opens the message: it is not for the column.
+		off, ok := s.nameEdge(a, x, y)
+		if !ok || double {
+			return false
+		}
+		s.Mouse(a, MouseEvent{X: x, Y: y, Kind: MouseClick})
+		s.drag, s.dragMoved, s.dragOff = dragName, false, off
+		return true
 	}
 	s.drag, s.dragMoved, s.dragOff = d, false, 0
 	if d == dragRows {
@@ -291,6 +301,14 @@ func (s *IndexScreen) Drag(a *App, x, y int) {
 		if n := max(listRowsMin, min(y-s.dragOff, h-2-previewRowsMin)); n != l.lrows {
 			g.ListRows, s.dragMoved = n, true
 		}
+	case dragName:
+		if a.folder == nil || l.per != 1 {
+			return
+		}
+		_, namex, cur, _ := indexCols(a, a.folder, l.lw)
+		if n := nameClamp(x-s.dragOff-l.lx-namex, l.lw-namex); n != cur {
+			g.NameWidth, s.dragMoved = n, true
+		}
 	default:
 		return
 	}
@@ -299,11 +317,16 @@ func (s *IndexScreen) Drag(a *App, x, y int) {
 
 // DragEnd: the button went up. The new size goes into the config.
 func (s *IndexScreen) DragEnd(a *App) {
-	moved := s.drag != dragNone && s.dragMoved
+	d, moved := s.drag, s.drag != dragNone && s.dragMoved
 	s.drag, s.dragMoved = dragNone, false
-	if moved && s.saveConfig(a) {
-		a.Status("New pane size saved. Two quick clicks on the line: the size NeoPine chooses")
+	if !moved || !s.saveConfig(a) {
+		return
 	}
+	if d == dragName {
+		a.Status("Name column: %d columns, saved. The ( and ) keys change it too", a.cfg.General.NameWidth)
+		return
+	}
+	a.Status("New pane size saved. Two quick clicks on the line: the size NeoPine chooses")
 }
 
 // --- the folder pane ---

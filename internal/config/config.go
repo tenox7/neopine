@@ -98,9 +98,13 @@ type General struct {
 	// folder pane. ListWidth: the columns of the list of messages with
 	// the preview at its right. ListRows: the rows of the list with the
 	// preview below it.
-	FolderWidth   int    `toml:"folder_width"`
-	ListWidth     int    `toml:"list_width"`
-	ListRows      int    `toml:"list_rows"`
+	FolderWidth int `toml:"folder_width"`
+	ListWidth   int `toml:"list_width"`
+	ListRows    int `toml:"list_rows"`
+	// NameWidth: the columns of the sender's name in the index (the
+	// format with one line for a message). 0 (default) = NeoPine
+	// chooses. The ( and ) keys in the index and the mouse set it.
+	NameWidth     int    `toml:"name_width"`
 	DateFormat    string `toml:"date_format"`    // index date format, Go layout
 	SortOrder     string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
 	InitialScreen string `toml:"initial_screen"` // main | index | folders
@@ -436,6 +440,10 @@ func (c *Config) UndoWait() int {
 	}
 	return min(max(0, *p), 3600)
 }
+
+// MaxNameWidth is the largest name_width Setup takes. The index gives
+// the name less when the line has no room for it.
+const MaxNameWidth = 200
 
 // DefaultLinkLength is link_length when it is not set. MaxLinkLength is
 // its limit.
