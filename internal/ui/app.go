@@ -21,6 +21,7 @@ import (
 	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
+	"github.com/tenox7/neopine/internal/osopen"
 	"github.com/tenox7/neopine/internal/plugin"
 	"github.com/tenox7/neopine/internal/term"
 	"github.com/tenox7/neopine/internal/webimage"
@@ -102,16 +103,20 @@ type App struct {
 	backup *backupJob
 
 	// Pictures in the message text: images.go.
-	webimg       *webimage.Client // gets web pictures; nil = no web access (tests)
-	imgSem       chan struct{}    // at most 4 pictures load at a time
-	imgShown     *imageSet        // the message whose pictures are on the terminal
-	imgLoads     *imageSet        // the message whose pictures load
-	imgID        int              // the last picture ID given to the terminal
-	imgStatus    int              // statusSeq of the "Loading pictures" status
-	imgSets      []*imageSet      // messages with picture data, the one used last at the end
-	imgZoom      int              // size of the pictures in percent (image_zoom; the [ and ] keys)
-	cellW, cellH int              // tests: the cell size in pixels
-	blockHint    bool             // the status that says why the pictures are coarse was shown
+	webimg *webimage.Client       // gets web pictures; nil = no web access (tests)
+	unsubs map[msgKey]*unsubState // the unsubscribe requests of this session (unsub.go)
+	// open starts another program for a web link or a file (osopen.Open).
+	// Tests give their own: no test starts a browser or a viewer.
+	open         func(target, command string) error
+	imgSem       chan struct{} // at most 4 pictures load at a time
+	imgShown     *imageSet     // the message whose pictures are on the terminal
+	imgLoads     *imageSet     // the message whose pictures load
+	imgID        int           // the last picture ID given to the terminal
+	imgStatus    int           // statusSeq of the "Loading pictures" status
+	imgSets      []*imageSet   // messages with picture data, the one used last at the end
+	imgZoom      int           // size of the pictures in percent (image_zoom; the [ and ] keys)
+	cellW, cellH int           // tests: the cell size in pixels
+	blockHint    bool          // the status that says why the pictures are coarse was shown
 	// execs counts the times another program had the terminal, or the
 	// screen was cleared: the terminal can have lost the pictures then
 	// (kitty keeps them per screen). execsSeen: the count dropImages saw.
@@ -135,6 +140,7 @@ func New(o Options) *App {
 	a.imageProto = o.Caps.BestImage(o.Config.General.Images)
 	a.inlineKitty = o.Caps.InlineKitty(o.Config.General.Images)
 	a.imgZoom = o.Config.General.ImageZoom
+	a.open = osopen.Open
 	a.webimg = webimage.New()
 	if os.Getenv("NEOPINE_TEST_LOCAL_IMAGES") != "" {
 		a.webimg.AllowLocal = true // tests by hand with a picture server on this computer
@@ -344,6 +350,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return nil
 	case backupDoneMsg:
 		a.backupDone(m)
+		return nil
+	case unsubDoneMsg:
+		a.unsubDone(m)
 		return nil
 	}
 	switch m := m.(type) {

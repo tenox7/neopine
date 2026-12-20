@@ -212,6 +212,13 @@ Pictures: the pictures of an HTML message show in the text: the real
           A plain text message can name a picture on the web as
           ![](https://...): it shows too, in place of that line.
 
+Lists:    a message of a mailing list has the line "[ Mailing list:
+          Z unsubscribes ]" under its header.  Z, or a click on the
+          line, asks first and tells what goes where: a web request
+          to the sender, a mail from you to the list, or the page of
+          the list in the browser.  Use it for newsletters.  Do not
+          use it for spam: it tells the sender that your address works.
+
 HTML-only messages are shown as text, with the links numbered at the
 end.  Choose prefer-html in Setup Config to see the HTML part of messages
 that have both.

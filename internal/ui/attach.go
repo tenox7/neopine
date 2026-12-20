@@ -256,8 +256,9 @@ func (a *App) openPartWith(p *msg.Part, cmd string) tea.Cmd {
 		name = osopen.System()
 	}
 	a.Status("Opening %s with %s", firstNonEmpty(p.Name(), p.Type), name)
+	open := a.open
 	return func() tea.Msg {
-		if err := osopen.Open(path, cmd); err != nil {
+		if err := open(path, cmd); err != nil {
 			return execDoneMsg{err: err}
 		}
 		return nil

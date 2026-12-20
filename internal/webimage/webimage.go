@@ -11,10 +11,16 @@
 //
 // The server still learns that the mail was read, and from which IP
 // address. That is why the user decides when pictures are loaded.
+//
+// The client also sends the one request NeoPine makes to an address of
+// a mail that is not a picture: the one-click unsubscribe of RFC 8058
+// (OneClick). It has the same limits.
 package webimage
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -44,7 +50,9 @@ var (
 
 // Client gets pictures. Use New.
 type Client struct {
-	hc *http.Client
+	hc   *http.Client
+	post *http.Client    // for OneClick: follows no redirect
+	tr   *http.Transport // of both
 	// AllowLocal lets the client connect to this computer and to the
 	// local network. Only for tests.
 	AllowLocal bool
@@ -79,6 +87,7 @@ func New() *Client {
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       30 * time.Second,
 	}
+	c.tr = tr
 	c.hc = &http.Client{
 		Transport: tr,
 		Timeout:   30 * time.Second,
@@ -90,7 +99,20 @@ func New() *Client {
 			return c.check(req.URL)
 		},
 	}
+	c.post = &http.Client{
+		Transport: tr,
+		Timeout:   30 * time.Second,
+		// RFC 8058: the answer to the request is no redirect. NeoPine
+		// follows none: the request goes only where the user was told.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	return c
+}
+
+// TrustForTest makes the client take the certificates of pool. Only for
+// tests with a local https server.
+func (c *Client) TrustForTest(pool *x509.CertPool) {
+	c.tr.TLSClientConfig = &tls.Config{RootCAs: pool}
 }
 
 func hostPort(u *url.URL) string {
@@ -232,4 +254,54 @@ func (c *Client) Get(ctx context.Context, address string) ([]byte, error) {
 		return nil, ErrTooLarge
 	}
 	return data, nil
+}
+
+// OneClickBody is the body of the one-click unsubscribe request.
+const OneClickBody = "List-Unsubscribe=One-Click"
+
+// maxAnswer is how much of the answer to a OneClick request is read.
+const maxAnswer = 64 << 10
+
+// OneClick sends the one-click unsubscribe request of RFC 8058 to a web
+// address that a mail names in List-Unsubscribe: a POST with the body
+// "List-Unsubscribe=One-Click". The address must be https. The request
+// has no cookies, no login and no Referer, and no redirect is followed.
+// nil: the server answered 2xx.
+//
+// The caller asks the user first: the request tells the sender that the
+// address of the user works, and from which IP address the mail is read.
+func (c *Client) OneClick(ctx context.Context, address string) error {
+	if len(address) > maxURL {
+		return errors.New("the address is too long")
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return errors.New("not a web address")
+	}
+	if u.Scheme != "https" {
+		return errors.New("not an https address")
+	}
+	if err := c.check(u); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), strings.NewReader(OneClickBody))
+	if err != nil {
+		return errors.New("not a web address")
+	}
+	req.Header.Set("User-Agent", "NeoPine")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.post.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // without the address: it can be very long
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswer))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("the server answered %d", resp.StatusCode)
+	}
+	return nil
 }

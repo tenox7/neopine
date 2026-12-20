@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/tenox7/neopine/internal/auth"
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
 )
@@ -24,6 +23,7 @@ const (
 	lkBoxTop // box edges: text is the whole line
 	lkBox    // a line inside a box: text is the content
 	lkImage  // pre-rendered image cells (ANSI)
+	lkUnsub  // the line of a mailing list: Z, or a click, unsubscribes (unsub.go)
 )
 
 type vline struct {
@@ -122,6 +122,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
+		K("Z", "Unsubscribe"),
 	}
 	nameUndo(a, keys)
 	return append(keys, userKeys(a, "view")...)
@@ -294,6 +295,8 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		}
 	case "y":
 		return s.askImages(a), true
+	case "z":
+		return s.unsubscribe(a), true
 	case "]":
 		return s.zoomImages(a, 1), true
 	case "[":
@@ -390,6 +393,9 @@ func (s *ViewerScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 				a.Push(newAttachScreen(s.f, s.c))
 			}
 		}
+		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkUnsub {
+			return s.unsubscribe(a)
+		}
 	}
 	s.clamp()
 	return nil
@@ -411,10 +417,10 @@ func (a *App) openURL(u string) tea.Cmd {
 		}
 		return a.Compose(&msg.Draft{To: parseAddrs(to), Subject: subj}, nil)
 	}
-	browser := a.cfg.General.BrowserCommand
+	browser, open := a.cfg.General.BrowserCommand, a.open
 	a.Status("Opening %s", a.shortURL(u, len("Opening ")))
 	return func() tea.Msg {
-		if err := auth.OpenBrowser(u, browser); err != nil {
+		if err := open(u, browser); err != nil {
 			return execDoneMsg{err: err}
 		}
 		return nil
@@ -608,6 +614,11 @@ func (s *ViewerScreen) head(a *App, w int, hdr func(name, value string)) {
 		hdr("Subject", p.Subject)
 	}
 	add(lkBody, "")
+	if note := s.unsubNote(a); note != "" {
+		// The message is from a mailing list (unsub.go).
+		add(lkUnsub, "  "+msg.Truncate(note, max(10, w-3), "..."))
+		add(lkBody, "")
+	}
 	if len(p.Attachments) > 0 {
 		var rows []string
 		if p.Body != nil {
@@ -726,7 +737,7 @@ func (s *ViewerScreen) renderLine(a *App, row int, selLink string) string {
 			return th.HeaderName.Render(l.name+":") + th.HeaderValue.Render(text[len(l.name)+1:])
 		}
 		return th.HeaderValue.Render(text)
-	case lkPart:
+	case lkPart, lkUnsub:
 		return th.Section.Render(text)
 	case lkRule, lkBoxTop:
 		return th.Rule.Render(text)

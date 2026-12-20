@@ -210,6 +210,8 @@ To: %s
 Subject: =?UTF-8?Q?Terminal_Times_=E2=80=94_issue_42?=
 Date: %s
 Message-ID: <issue42@terminal-times.example>
+List-Id: Terminal Times <news.terminal-times.example>
+List-Unsubscribe: <mailto:leave@terminal-times.example?subject=unsubscribe>
 MIME-Version: 1.0
 Content-Type: multipart/related; boundary="REL"
 

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/x509"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -192,5 +194,133 @@ func TestPublic(t *testing.T) {
 		if got := public(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("public(%s) = %v, want %v", addr, got, want)
 		}
+	}
+}
+
+// tlsClient is a client that connects to a local https test server.
+func tlsClient(srv *httptest.Server) *Client {
+	c := local()
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	c.TrustForTest(pool)
+	return c
+}
+
+// TestOneClick: the unsubscribe request of RFC 8058: a POST with one
+// fixed body, no cookies, no login, no Referer, and no redirect followed.
+func TestOneClick(t *testing.T) {
+	var (
+		method, body, ctype string
+		hdr                 http.Header
+		second              atomic.Int32
+	)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/u/abc":
+			b, _ := io.ReadAll(r.Body)
+			method, body, ctype, hdr = r.Method, string(b), r.Header.Get("Content-Type"), r.Header.Clone()
+			http.SetCookie(w, &http.Cookie{Name: "track", Value: "me"})
+			w.Write([]byte("You are unsubscribed."))
+		case "/accepted":
+			w.WriteHeader(http.StatusAccepted)
+		case "/redirect":
+			http.Redirect(w, r, "/landed", http.StatusFound)
+		case "/landed":
+			second.Add(1)
+		case "/long":
+			w.Write(bytes.Repeat([]byte("x"), 4<<20))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := tlsClient(srv)
+	ctx := context.Background()
+
+	if err := c.OneClick(ctx, srv.URL+"/u/abc?id=1"); err != nil {
+		t.Fatalf("OneClick: %v", err)
+	}
+	if method != "POST" || body != "List-Unsubscribe=One-Click" || ctype != "application/x-www-form-urlencoded" {
+		t.Errorf("the request: %s, body %q, Content-Type %q", method, body, ctype)
+	}
+	if ua := hdr.Get("User-Agent"); ua != "NeoPine" {
+		t.Errorf("User-Agent %q", ua)
+	}
+	for _, h := range []string{"Referer", "Cookie", "Authorization", "Origin"} {
+		if v := hdr.Get(h); v != "" {
+			t.Errorf("the request has %s: %q", h, v)
+		}
+	}
+	// The cookie of the first answer does not come back.
+	if err := c.OneClick(ctx, srv.URL+"/u/abc"); err != nil || hdr.Get("Cookie") != "" {
+		t.Errorf("second OneClick: %v, Cookie %q", err, hdr.Get("Cookie"))
+	}
+	if err := c.OneClick(ctx, srv.URL+"/accepted"); err != nil {
+		t.Errorf("an answer 202: %v", err)
+	}
+	if err := c.OneClick(ctx, srv.URL+"/long"); err != nil {
+		t.Errorf("a long answer: %v", err)
+	}
+	// A redirect is not followed, and it is not a success.
+	if err := c.OneClick(ctx, srv.URL+"/redirect"); err == nil || !strings.Contains(err.Error(), "302") {
+		t.Errorf("a redirect: %v", err)
+	}
+	if n := second.Load(); n != 0 {
+		t.Errorf("the redirect was followed %d times", n)
+	}
+	if err := c.OneClick(ctx, srv.URL+"/nothing"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Errorf("an answer 404: %v", err)
+	}
+}
+
+// TestOneClickRefuses: only https, and never an address of this
+// computer or of the local network.
+func TestOneClickRefuses(t *testing.T) {
+	var hits atomic.Int32
+	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) })
+	plain := httptest.NewServer(h)
+	defer plain.Close()
+	secure := httptest.NewTLSServer(h)
+	defer secure.Close()
+	ctx := context.Background()
+
+	// http, also with a client that may go to this computer.
+	if err := local().OneClick(ctx, plain.URL+"/u"); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Errorf("an http address: %v", err)
+	}
+	// A local https server, with the client as NeoPine has it.
+	c := New()
+	pool := x509.NewCertPool()
+	pool.AddCert(secure.Certificate())
+	c.TrustForTest(pool)
+	if err := c.OneClick(ctx, secure.URL+"/u"); !errors.Is(err, ErrLocal) {
+		t.Errorf("a local https address: %v", err)
+	}
+	for _, address := range []string{
+		"https://localhost/u", "https://router.lan/u", "https://192.168.1.1/u", "https://[::1]/u",
+		"https://10.0.0.1:8443/u", "https://printer/u", "https://user@example.org/u",
+		"ftp://example.org/u", "file:///etc/passwd", "https:///u", "mailto:leave@example.org",
+		"https://example.org/" + strings.Repeat("a", 5000),
+	} {
+		if err := c.OneClick(ctx, address); err == nil {
+			t.Errorf("%.40s was not refused", address)
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("%d requests reached a server", n)
+	}
+}
+
+// TestOneClickNoCertificate: a server with a certificate nobody signed
+// gets no request.
+func TestOneClickNoCertificate(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	if err := local().OneClick(context.Background(), srv.URL+"/u"); err == nil {
+		t.Error("a certificate that is not trusted was taken")
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("%d requests reached the server", n)
 	}
 }

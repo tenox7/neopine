@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,6 +34,26 @@ type testApp struct {
 	ac   *Account
 	wait time.Duration
 	raw  []string // escape codes the App wrote with tea.Raw
+
+	openMu sync.Mutex
+	opened []string // the links and files the App wanted to open in another program
+}
+
+// openOther stands in for osopen.Open: it starts nothing.
+func (ta *testApp) openOther(target, _ string) error {
+	ta.openMu.Lock()
+	defer ta.openMu.Unlock()
+	ta.opened = append(ta.opened, target)
+	return nil
+}
+
+// opens gives what the App wanted to open, and forgets it.
+func (ta *testApp) opens() []string {
+	ta.openMu.Lock()
+	defer ta.openMu.Unlock()
+	out := ta.opened
+	ta.opened = nil
+	return out
 }
 
 func newTestApp(t *testing.T, extra string) *testApp {
@@ -84,6 +105,7 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	a.webimg = nil     // no test asks the web for pictures (viewer_images_test.go gives a local server)
 	a.noTimers = wait > time.Second
 	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}
+	a.open = ta.openOther // no test starts a browser or a viewer
 	t.Cleanup(func() {
 		// A backup that still runs writes into the test's folder.
 		a.StopBackup(20 * time.Second)

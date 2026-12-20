@@ -659,7 +659,7 @@ func (a *App) authProblem(ac *Account, err error) tea.Cmd {
 
 func (a *App) loginCmd(ac *Account) tea.Cmd {
 	a.Status("Opening the browser to sign in to %s... (^C in the browser tab cancels)", ac.Name())
-	browser := a.cfg.General.BrowserCommand
+	browser, open := a.cfg.General.BrowserCommand, a.open
 	send := a.send
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -669,7 +669,7 @@ func (a *App) loginCmd(ac *Account) tea.Cmd {
 				send(statusMsg{text: "Sign in in your browser. If it did not open, visit: " + u})
 			}
 			a.debugf("oauth url: %s", u)
-			return auth.OpenBrowser(u, browser)
+			return open(u, browser)
 		})
 		return loginDoneMsg{acct: ac, err: err}
 	}

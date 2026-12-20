@@ -449,6 +449,28 @@ func (s *ComposeScreen) sendingAccount(a *App, d *msg.Draft) *Account {
 	return s.acct
 }
 
+// deliver sends a built message and keeps a copy of it in the folder
+// fcc ("" = no copy). sent tells if the message went out: an error with
+// sent = true is about the copy.
+func deliver(ctx context.Context, ac *Account, d *msg.Draft, raw []byte, fcc string) (sent bool, err error) {
+	if err := ac.Sender.Send(ctx, d.From.Email, d.Recipients(), raw); err != nil {
+		return false, err
+	}
+	if fcc == "" || ac.Store == nil {
+		return true, nil
+	}
+	if err := ac.Store.Append(ctx, fcc, raw, []mail.Flag{mail.FlagSeen}, time.Now()); err != nil {
+		// Try once more after creating the folder.
+		if ac.Store.CreateFolder(ctx, fcc) == nil {
+			err = ac.Store.Append(ctx, fcc, raw, []mail.Flag{mail.FlagSeen}, time.Now())
+		}
+		if err != nil {
+			return true, fmt.Errorf("sent, but saving a copy to %q failed: %w", fcc, err)
+		}
+	}
+	return true, nil
+}
+
 type sentMsg struct {
 	screen *ComposeScreen
 	acct   *Account
@@ -499,19 +521,12 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 			}
 			ctx, cancel := ctxT()
 			defer cancel()
-			if err := ac.Sender.Send(ctx, d.From.Email, d.Recipients(), raw); err != nil {
+			sent, err := deliver(ctx, ac, d, raw, fcc)
+			switch {
+			case !sent:
 				return sentMsg{screen: s, acct: ac, err: err}
-			}
-			if fcc != "" && ac.Store != nil {
-				if err := ac.Store.Append(ctx, fcc, raw, []mail.Flag{mail.FlagSeen}, time.Now()); err != nil {
-					// Try once more after creating the folder.
-					if ac.Store.CreateFolder(ctx, fcc) == nil {
-						err = ac.Store.Append(ctx, fcc, raw, []mail.Flag{mail.FlagSeen}, time.Now())
-					}
-					if err != nil {
-						return sentMsg{screen: s, acct: ac, fcc: "", n: len(d.Recipients()), err: fmt.Errorf("sent, but saving a copy to %q failed: %w", fcc, err)}
-					}
-				}
+			case err != nil:
+				return sentMsg{screen: s, acct: ac, fcc: "", n: len(d.Recipients()), err: err}
 			}
 			return sentMsg{screen: s, acct: ac, fcc: fcc, n: len(d.Recipients())}
 		}
