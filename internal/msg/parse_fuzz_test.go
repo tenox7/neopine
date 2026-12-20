@@ -53,6 +53,8 @@ func FuzzParse(f *testing.F) {
 	for _, s := range parseSeeds {
 		f.Add([]byte(s))
 	}
+	f.Add(winmailMail("body", "application/ms-tnef", "winmail.dat", winmailSample()))
+	f.Add(winmailMail("", "application/ms-tnef", "winmail.dat", winmailSample()))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		defer watchdog(len(raw))()
 		start := time.Now()

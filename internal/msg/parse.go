@@ -35,7 +35,8 @@ type Part struct {
 	ContentID   string // Content-ID without < >: "cid:" links of the HTML name it
 	Body        []byte // transfer-decoded; text parts are UTF-8
 	Children    []*Part
-	Err         error // decoding problem, shown to the user
+	Err         error  // decoding problem, shown to the user
+	Info        string // what NeoPine found out about the content, for the list of attachments
 }
 
 // IsText reports whether the part is text/*.
@@ -102,6 +103,7 @@ func Parse(raw []byte, opts Options) (*Parsed, error) {
 	p.readHeader()
 	r := &reader{}
 	p.Root = r.part(e, "", 0)
+	r.useSpare(p.Root, opts)
 	p.collect(p.Root)
 	p.chooseBody(opts)
 	if e.mended != nil {
@@ -228,7 +230,8 @@ func errNote(what string, err error) string {
 
 // reader reads the part tree of one message.
 type reader struct {
-	parts int // parts read so far, for maxParts
+	parts int         // parts read so far, for maxParts
+	spare []spareBody // the body texts of winmail.dat parts (winmail.go)
 }
 
 // part reads an entity into a Part tree, numbering parts like IMAP.
@@ -292,6 +295,9 @@ func (r *reader) part(e entity, id string, depth int) *Part {
 	}
 	if p.Type == "message/rfc822" && p.Filename == "" {
 		p.Filename = "message.eml"
+	}
+	if isWinmail(p) {
+		r.winmail(p, id)
 	}
 	return p
 }

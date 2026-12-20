@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -37,6 +38,7 @@ import (
 	_ "github.com/tenox7/neopine/internal/backend/local/mx"
 	_ "github.com/tenox7/neopine/internal/backend/local/tenex"
 	_ "github.com/tenox7/neopine/internal/backend/maildir"
+	_ "github.com/tenox7/neopine/internal/backend/pst"
 	_ "github.com/tenox7/neopine/internal/backend/smtp"
 )
 
@@ -51,7 +53,7 @@ func main() {
 	version := flag.Bool("version", false, "print the version")
 	doBackup := flag.Bool("backup", false, "copy all mail into files, as \"neopine backup\" (neopine backup -h tells more)")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "NeoPine %s - mail in the style of Pine\n\nusage: neopine [options] [address|mailto:...]\n       neopine backup [options] [folder]\n\n", ui.Version)
+		fmt.Fprintf(os.Stderr, "NeoPine %s - mail in the style of Pine\n\nusage: neopine [options] [address|mailto:...]\n       neopine [options] FILE.pst      read an Outlook data file (.pst, .ost)\n       neopine backup [options] [folder]\n\n", ui.Version)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -72,13 +74,31 @@ func main() {
 	if *ascii {
 		*charset = "ascii"
 	}
-	if err := run(*cfgPath, *mode, *charset, *ascii, *demo, *noProbe, *debug, strings.Join(flag.Args(), ", ")); err != nil {
+	files, to := outlookFiles(flag.Args())
+	if err := run(*cfgPath, *mode, *charset, *ascii, *demo, *noProbe, *debug, strings.Join(to, ", "), files); err != nil {
 		fmt.Fprintln(os.Stderr, "neopine:", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, composeTo string) error {
+// outlookFiles takes the Outlook data files out of the arguments: the
+// names that end in .pst or .ost and are files. The rest are addresses.
+func outlookFiles(args []string) (files, rest []string) {
+	for _, a := range args {
+		ext := strings.ToLower(filepath.Ext(a))
+		if st, err := os.Stat(a); (ext == ".pst" || ext == ".ost") && err == nil && st.Mode().IsRegular() {
+			if abs, err := filepath.Abs(a); err == nil {
+				a = abs
+			}
+			files = append(files, a)
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return files, rest
+}
+
+func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, composeTo string, files []string) error {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
@@ -113,7 +133,7 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 		dbg.Printf("neopine %s: mode=%s charset=%v caps=%+v", ui.Version, mode, cs, caps)
 	}
 
-	useDemo := demo || len(cfg.Accounts) == 0
+	useDemo := demo || (len(cfg.Accounts) == 0 && len(files) == 0)
 	if demo {
 		cfg.Accounts = nil
 	}
@@ -135,7 +155,7 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 	creds.Keyring = config.Bool(cfg.General.Keyring, true)
 	app := ui.New(ui.Options{
 		Config: cfg, Caps: caps, Mode: mode, Charset: cs, Creds: creds,
-		Plugins: plugins, Book: book, Debug: dbg, Demo: useDemo, ComposeTo: composeTo,
+		Plugins: plugins, Book: book, Debug: dbg, Demo: useDemo, ComposeTo: composeTo, Files: files,
 	})
 
 	opts := []tea.ProgramOption{}

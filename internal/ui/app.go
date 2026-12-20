@@ -43,6 +43,9 @@ type Options struct {
 	Demo    bool // the demo account was added because none is configured
 	// Compose starts in the composer with these recipients (mailto).
 	ComposeTo string
+	// Files are Outlook data files (.pst, .ost) from the command line.
+	// Each one is an account for this run: the config does not get it.
+	Files []string
 }
 
 // App is the Bubble Tea model.
@@ -144,6 +147,12 @@ func New(o Options) *App {
 	a.webimg = webimage.New()
 	if os.Getenv("NEOPINE_TEST_LOCAL_IMAGES") != "" {
 		a.webimg.AllowLocal = true // tests by hand with a picture server on this computer
+	}
+	for _, path := range o.Files {
+		// First, so NeoPine starts in the file the user named.
+		c := &config.Account{Type: "pst", Path: path}
+		c.ApplyPreset()
+		a.accounts = append(a.accounts, a.newAccount(c))
 	}
 	for _, c := range o.Config.Accounts {
 		a.accounts = append(a.accounts, a.newAccount(c))

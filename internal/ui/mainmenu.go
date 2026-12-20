@@ -157,7 +157,7 @@ func (s *MainMenu) View(a *App, w, h int) []string {
 		if th.Emoji {
 			icon = th.Icons.Account + " "
 		}
-		line := fmt.Sprintf("%s%s <%s> (%s): %s", icon, ac.Name(), ac.Cfg.Email, ac.Cfg.Type, st)
+		line := fmt.Sprintf("%s%s <%s> (%s): %s", icon, ac.Name(), ac.where(), ac.Cfg.Type, st)
 		lines = append(lines, strings.Repeat(" ", indent)+th.Dim.Render(msg.Truncate(th.T(line), w-indent, th.Icons.More)))
 	}
 	for len(lines) < h-2 {

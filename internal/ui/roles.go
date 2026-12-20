@@ -89,7 +89,7 @@ func roleAttr(role mail.Role) string {
 // account without Sent, Drafts or Trash in the config.
 func needsRoles(c *config.Account) bool {
 	switch c.Type {
-	case "demo", "maildir", "local":
+	case "demo", "maildir", "local", "pst":
 		return false
 	}
 	return c.Sent == "" || c.Drafts == "" || c.Trash == ""

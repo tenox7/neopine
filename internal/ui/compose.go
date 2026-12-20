@@ -77,6 +77,14 @@ type ComposeScreen struct {
 // Compose opens the composer with a draft.
 func (a *App) Compose(d *msg.Draft, reply *replyInfo) tea.Cmd {
 	ac := a.Account()
+	if ac.readOnly() {
+		// An Outlook data file sends nothing and keeps no drafts: the
+		// first account that does writes the message.
+		if ac = a.writable(); ac == nil {
+			a.Error("This account is an Outlook data file: it sends no mail. Add an account that does: S, A, A")
+			return nil
+		}
+	}
 	if ac == nil {
 		a.Error("No account is configured; set one up with S(etup) A(ccounts)")
 		return nil

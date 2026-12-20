@@ -52,6 +52,9 @@ func (a *App) deleteMsgs(f *Folder, uids []mail.UID, advance bool) tea.Cmd {
 		return nil
 	}
 	ac := f.acct
+	if a.refuse(ac) {
+		return nil
+	}
 	model := a.deleteModel(ac)
 	switch {
 	case ac.isGmail() && (f.IsTrash() || model == config.DeleteMark):
@@ -110,7 +113,7 @@ func (a *App) askRemove(f *Folder, uids []mail.UID, note string) tea.Cmd {
 // expunge is X: remove for good what is marked deleted, after a question.
 func (a *App) expunge() tea.Cmd {
 	f := a.folder
-	if f == nil {
+	if f == nil || a.refuse(f.acct) {
 		return nil
 	}
 	// X means: make the folder on the server as it shows here. The moves

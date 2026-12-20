@@ -204,6 +204,9 @@ func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 		return nil
 	}
 	ac := f.acct
+	if ac.readOnly() {
+		return a.copyOut(f, uids) // nothing can leave an Outlook data file
+	}
 	dflt := lastMoveFolder[ac]
 	if dflt == "" {
 		dflt = ac.Cfg.SaveDefault

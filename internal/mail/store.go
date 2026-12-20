@@ -50,6 +50,13 @@ type Store interface {
 	RenameFolder(ctx context.Context, from, to string) error
 }
 
+// ReadOnlyStore is an optional Store interface: a store that never
+// changes its mail (an Outlook data file). Every call that would change
+// mail fails there, so the UI does not offer them.
+type ReadOnlyStore interface {
+	ReadOnly() bool
+}
+
 // Watcher is an optional Store interface: it blocks until ctx is done and
 // calls changed whenever the folder may have changed (IMAP IDLE).
 type Watcher interface {

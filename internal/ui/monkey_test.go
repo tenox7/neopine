@@ -146,6 +146,7 @@ func (m *monkeyRun) start(general string) {
 	a.purgeSync, a.noTimers = true, true
 	a.webimg = nil // no test asks the web for pictures
 	m.ta = &testApp{t: m.t, a: a, wait: old.wait}
+	a.open = m.ta.openOther  // no test starts a browser or a viewer
 	if len(a.accounts) > 0 { // the setup screen can remove the account
 		m.ta.ac = a.accounts[0]
 	}

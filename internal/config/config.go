@@ -142,7 +142,7 @@ func (t *ThemeOverride) UnmarshalTOML(v any) error {
 // Account is one mail account: a store and a transport.
 type Account struct {
 	Name     string `toml:"name"`
-	Type     string `toml:"type"` // imap | gmail | outlook | local | maildir | demo
+	Type     string `toml:"type"` // imap | gmail | outlook | local | maildir | pst | demo
 	Email    string `toml:"email"`
 	FullName string `toml:"full_name"` // overrides general.personal_name
 
@@ -150,7 +150,7 @@ type Account struct {
 	IMAP     string `toml:"imap"`     // host:port; port 993 = TLS, 143 = STARTTLS
 	IMAPTLS  string `toml:"imap_tls"` // tls | starttls | none (default from port)
 	Username string `toml:"username"` // default: email
-	Path     string `toml:"path"`     // maildir root (maildir), folder collection (local, default ~/mail)
+	Path     string `toml:"path"`     // maildir root (maildir), folder collection (local, default ~/mail), Outlook data file (pst)
 
 	// Local mail (type = local), as in Pine.
 	InboxPath    string `toml:"inbox_path"`    // system mailbox; default $MAIL, else /var/mail/USER
@@ -505,6 +505,11 @@ func (a *Account) ApplyPreset() {
 	case "icloud":
 		def(&a.IMAP, "imap.mail.me.com:993")
 		def(&a.SMTP, "smtp.mail.me.com:587")
+	case "pst":
+		// An Outlook data file: the account has the name of the file.
+		if a.Name == "" && a.Path != "" {
+			a.Name = strings.TrimSuffix(filepath.Base(a.Path), filepath.Ext(a.Path))
+		}
 	case "local":
 		// Pine's folders and names.
 		def(&a.Path, "~/mail")

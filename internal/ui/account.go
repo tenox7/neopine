@@ -210,7 +210,7 @@ func (a *App) newAccount(c *config.Account) *Account {
 // withCache puts the disk cache in front of a network store.
 func (a *App) withCache(c *config.Account, st mail.Store) mail.Store {
 	switch c.Type {
-	case "demo", "maildir", "local":
+	case "demo", "maildir", "local", "pst":
 		return st
 	}
 	if !config.Bool(a.cfg.General.Cache, true) {

@@ -223,7 +223,7 @@ func (s *FolderList) add(a *App) tea.Cmd {
 	if r := s.current(); r != nil {
 		ac = r.acct
 	}
-	if ac == nil {
+	if ac == nil || a.refuse(ac) {
 		return nil
 	}
 	a.Input(fmt.Sprintf("Name of new folder in <%s> : ", ac.Name()), "", func(a *App, v string) tea.Cmd {
@@ -244,6 +244,9 @@ func (s *FolderList) del(a *App) tea.Cmd {
 		return nil
 	}
 	ac, name := r.acct, r.folder.Name
+	if a.refuse(ac) {
+		return nil
+	}
 	if strings.EqualFold(name, "INBOX") {
 		a.Error("Cannot delete INBOX")
 		return nil
@@ -259,6 +262,9 @@ func (s *FolderList) rename(a *App) tea.Cmd {
 		return nil
 	}
 	ac, name := r.acct, r.folder.Name
+	if a.refuse(ac) {
+		return nil
+	}
 	a.Input(fmt.Sprintf("Rename %q to : ", name), name, func(a *App, v string) tea.Cmd {
 		to := strings.TrimSpace(v)
 		if to == "" || to == name {
@@ -391,7 +397,7 @@ func (s *FolderList) View(a *App, w, h int) []string {
 			case len(r.acct.Folders) == 0 && r.acct.Connected:
 				state = "  (loading)"
 			}
-			title := " " + msg.Truncate(th.T(fmt.Sprintf("Folder-collection <%s>  (%s)%s", r.acct.Name(), r.acct.Cfg.Email, state)), w-10, th.Icons.More) + " "
+			title := " " + msg.Truncate(th.T(fmt.Sprintf("Folder-collection <%s>  (%s)%s", r.acct.Name(), r.acct.where(), state)), w-10, th.Icons.More) + " "
 			side := max(2, (w-msg.Width(title))/2)
 			out = append(out, th.Rule.Render(strings.Repeat(th.Border.Top, side))+th.Section.Render(title)+th.Rule.Render(strings.Repeat(th.Border.Top, max(0, w-side-msg.Width(title)))))
 			continue

@@ -167,6 +167,11 @@ func (a *App) viewPart(p *msg.Part) tea.Cmd {
 		hdr := fmt.Sprintf("Date: %s\nFrom: %s\nTo: %s\nSubject: %s\n\n", pm.Date.Format("Mon, 2 Jan 2006 15:04"), pm.HeaderValue("From"), pm.HeaderValue("To"), pm.Subject)
 		a.Push(newTextScreen("ATTACHED MESSAGE", hdr+pm.Text))
 	default:
+		// A winmail.dat with no files in it: its text.
+		if text, ok := msg.WinmailText(p); ok {
+			a.Push(newTextScreen("WINMAIL.DAT", text))
+			return nil
+		}
 		return a.openPart(p)
 	}
 	return nil

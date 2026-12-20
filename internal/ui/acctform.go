@@ -35,17 +35,25 @@ type formField struct {
 	show      func(c *config.Account) bool // nil = always
 }
 
-var accountTypes = []string{"imap", "gmail", "outlook", "fastmail", "icloud", "local", "maildir", "demo"}
+var accountTypes = []string{"imap", "gmail", "outlook", "fastmail", "icloud", "local", "maildir", "pst", "demo"}
 
 func isNet(c *config.Account) bool {
-	return c.Type != "maildir" && c.Type != "demo" && c.Type != "local"
+	return c.Type != "maildir" && c.Type != "demo" && c.Type != "local" && c.Type != "pst"
 }
+
+// isPST: an Outlook data file. NeoPine only reads it: no address, no
+// sending, no folders of its own.
+func isPST(c *config.Account) bool   { return c.Type == "pst" }
 func isLocal(c *config.Account) bool { return c.Type == "local" }
 
 // localFormats are the formats Pine (c-client) knows, and maildir.
 var localFormats = []string{"", "mbox", "mmdf", "mbx", "mix", "mh", "mx", "tenex", "mtx", "maildir"}
 
-func notDemo(c *config.Account) bool { return c.Type != "demo" }
+func notPST(c *config.Account) bool { return c.Type != "pst" }
+
+// notDemo: an account that sends mail and has an address (not the demo
+// account, not an Outlook data file).
+func notDemo(c *config.Account) bool { return c.Type != "demo" && c.Type != "pst" }
 func isOAuth(c *config.Account) bool { return isNet(c) && c.Auth == "oauth2" }
 
 // ownClient: the account needs (or has) an OAuth client of its own,
@@ -64,7 +72,7 @@ func field(key, desc string, choices []string, p func(c *config.Account) *string
 }
 
 var formFields = []formField{
-	{key: "type", desc: "imap, or a provider preset: gmail, outlook, fastmail, icloud; also local (Unix mail, as Pine), maildir, demo", choices: accountTypes,
+	{key: "type", desc: "imap, or a provider preset: gmail, outlook, fastmail, icloud; also local (Unix mail, as Pine), maildir, pst (an Outlook data file, read only), demo", choices: accountTypes,
 		get: func(c *config.Account) string { return c.Type },
 		set: setAccountType},
 	field("email", "your address; F finds the servers from it", nil, func(c *config.Account) *string { return &c.Email }, notDemo),
@@ -85,6 +93,7 @@ var formFields = []formField{
 		func(c *config.Account) bool { return isOAuth(c) && c.OAuthProvider == "microsoft" }),
 	field("path", "the Maildir folder", nil, func(c *config.Account) *string { return &c.Path },
 		func(c *config.Account) bool { return c.Type == "maildir" }),
+	field("path", "the Outlook data file (.pst or .ost); NeoPine only reads it", nil, func(c *config.Account) *string { return &c.Path }, isPST),
 	field("inbox_path", "system mailbox, the INBOX (empty: $MAIL, else /var/mail/USER)", nil, func(c *config.Account) *string { return &c.InboxPath }, isLocal),
 	field("path", "folder directory, as Pine's mail/ (empty: ~/mail)", nil, func(c *config.Account) *string { return &c.Path }, isLocal),
 	field("folder_format", "format of new folders", localFormats, func(c *config.Account) *string { return &c.FolderFormat }, isLocal),
@@ -100,9 +109,9 @@ var formFields = []formField{
 	field("archive_folder", "optional", nil, func(c *config.Account) *string { return &c.Archive }, notDemo),
 	field("junk_folder", "optional", nil, func(c *config.Account) *string { return &c.Junk }, notDemo),
 	field("delete_model", "what D does: trash, mark, remove (empty: delete-model in Setup)", append([]string{""}, config.DeleteModels...),
-		func(c *config.Account) *string { return &c.DeleteModel }, nil),
+		func(c *config.Account) *string { return &c.DeleteModel }, notPST),
 	field("empty_trash_on_quit", "remove everything in Trash at quit: no, ask, yes (empty: empty-trash-on-quit in Setup)", []string{"", "no", "ask", "yes"},
-		func(c *config.Account) *string { return &c.EmptyTrashOnQuit }, nil),
+		func(c *config.Account) *string { return &c.EmptyTrashOnQuit }, notPST),
 	{key: "watch_folders", desc: "more folders to tell about new mail in, comma separated",
 		get: func(c *config.Account) string { return strings.Join(c.WatchFolders, ", ") },
 		set: func(c *config.Account, v string) {
@@ -261,9 +270,9 @@ func (s *AccountForm) setValue(f *formField, v string) {
 
 func (s *AccountForm) change(a *App, f *formField) tea.Cmd {
 	if f.key == "type" {
-		keys := map[string]string{"i": "imap", "g": "gmail", "o": "outlook", "f": "fastmail", "c": "icloud", "l": "local", "m": "maildir", "d": "demo"}
+		keys := map[string]string{"i": "imap", "g": "gmail", "o": "outlook", "f": "fastmail", "c": "icloud", "l": "local", "m": "maildir", "p": "pst", "d": "demo"}
 		a.Choose("Account type:", []Key{K("I", "IMAP"), K("G", "Gmail"), K("O", "Outlook/365"), K("F", "Fastmail"),
-			K("C", "iCloud"), K("L", "Local"), K("M", "Maildir"), K("D", "Demo")}, func(a *App, k string) tea.Cmd {
+			K("C", "iCloud"), K("L", "Local"), K("M", "Maildir"), K("P", "PST file"), K("D", "Demo")}, func(a *App, k string) tea.Cmd {
 			s.setValue(f, keys[k])
 			return nil
 		})
@@ -355,6 +364,10 @@ func (s *AccountForm) Update(a *App, m tea.Msg) tea.Cmd {
 func (s *AccountForm) check(a *App) error {
 	c := s.c
 	switch {
+	case isPST(c) && strings.TrimSpace(c.Path) == "":
+		return fmt.Errorf("path: no Outlook data file (.pst)")
+	case isPST(c):
+		// No address and no servers to check.
 	case c.Type != "demo" && !strings.Contains(c.Email, "@"):
 		return fmt.Errorf("email: %q is not an address", c.Email)
 	case isNet(c) && c.IMAP == "":
@@ -371,6 +384,11 @@ func (s *AccountForm) check(a *App) error {
 		return fmt.Errorf("oauth_client_id: needed to sign in with the browser")
 	}
 	name := firstNonEmpty(c.Name, c.Email, c.Type)
+	if isPST(c) && c.Name == "" {
+		pc := *c
+		pc.ApplyPreset() // the name of the file
+		name = pc.Name
+	}
 	for _, o := range a.cfg.Accounts {
 		if o != s.orig && o.Name == name {
 			return fmt.Errorf("name: an account %q exists", name)

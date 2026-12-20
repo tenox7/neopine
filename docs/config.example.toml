@@ -115,6 +115,13 @@ trash_folder = "Trash"             # "local:Trash" = ~/mail/Trash of the local a
 # path = "~/Maildir"
 # sendmail = "/usr/sbin/sendmail -t -i"
 
+# An Outlook data file (.pst or .ost). NeoPine only reads it: V copies
+# messages to your first other account. "neopine FILE.pst" opens a file
+# without this.
+# [[account]]
+# type = "pst"
+# path = "~/old-mail.pst"
+
 # Run a program over message text that matches (Alpine display-filters).
 [[display_filter]]
 match = "-----BEGIN PGP"

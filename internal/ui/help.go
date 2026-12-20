@@ -219,6 +219,11 @@ Lists:    a message of a mailing list has the line "[ Mailing list:
           the list in the browser.  Use it for newsletters.  Do not
           use it for spam: it tells the sender that your address works.
 
+Outlook:  the files in a winmail.dat (the form in which Outlook and
+          Exchange can send a message) show as attachments of their
+          own.  A winmail.dat with no files stays as it is: Return on
+          it in the attachment list shows its text.
+
 HTML-only messages are shown as text, with the links numbered at the
 end.  Choose prefer-html in Setup Config to see the HTML part of messages
 that have both.
@@ -294,7 +299,7 @@ const helpSetup = `HELP FOR SETUP
 
   C  Config       general options; Return changes the selected one
   A  Accounts     add (Gmail, Outlook, IMAP, Fastmail, iCloud, local
-                  Unix mail, Maildir),
+                  Unix mail, Maildir, an Outlook .pst file),
                   sign in with the browser, sign out, remove
   K  Kolor        the colors of each thing on the screen, and the look:
                   modern (colors and emoji), alpine (the classic
@@ -371,7 +376,16 @@ or $MAIL). The other folders are the files in ~/mail, in any format
 Pine knows: mbox, MMDF, MBX, MIX, MH, MX, Tenex, MTX, and maildir.
 New folders are mbox (folder_format changes that). Mail goes out with
 sendmail, or an SMTP server.  A folder name that starts with / or ~ is
-that file, e.g. G ~/mbox.`
+that file, e.g. G ~/mbox.
+
+Outlook data file (.pst or .ost): the account type is pst, and path is
+the file.  NeoPine only reads the file and never changes it: D, X and
+the folder commands do nothing there, and a mark (read, flagged) lasts
+until you quit.  V copies messages to a folder of the first account
+that takes mail.  "neopine FILE.pst" opens a file for one run, with no
+account set up.  B (Backup) writes its mail into files, as the mail of
+every account.  A password on the file is not asked for: Outlook does
+not encrypt the mail with it.`
 
 const helpOAuthGuide = `HELP FOR SIGN-IN SETUP
 

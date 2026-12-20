@@ -187,7 +187,7 @@ func askPasswords(accts []*config.Account, creds *auth.Manager, stderr io.Writer
 	}
 	for _, a := range accts {
 		switch a.Type {
-		case "demo", "local", "maildir":
+		case "demo", "local", "maildir", "pst":
 			continue
 		}
 		if a.OAuthProvider != "" {

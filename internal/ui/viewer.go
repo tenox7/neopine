@@ -696,6 +696,9 @@ func describePart(p *msg.Part) string {
 	if n := p.Name(); n != "" {
 		desc += fmt.Sprintf(", %q", n)
 	}
+	if p.Info != "" {
+		desc += " (" + p.Info + ")"
+	}
 	return desc
 }
 
