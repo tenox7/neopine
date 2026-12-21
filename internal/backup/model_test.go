@@ -66,6 +66,7 @@ type model struct {
 	// change when mail is added to it, until a full run read it again.
 	boxHurt bool
 	most    map[mostKey]int // most copies of a message the server had when a run started
+	runs    int
 }
 
 type mostKey struct{ acct, folder, id string }
@@ -220,10 +221,27 @@ func (m *model) run(what string, full bool, ctx context.Context, setup func(o *O
 	files := m.memMail()
 	before := m.contents()
 	o := m.opts(full)
+	// The rules of the run's total hold in every run. Every third run
+	// does not use the lists of the count pass.
+	tot := &totalCheck{}
+	o.Progress = tot.event
+	if m.runs++; m.runs%3 == 0 {
+		o.keepLists = -1
+	}
 	if setup != nil {
 		setup(&o)
 	}
 	res, err := Run(ctx, o)
+	if bad := tot.end(); bad != "" {
+		m.fail("%s: the total of the run: %s", what, bad)
+	}
+	for _, s := range m.stores {
+		// Every store that was made is closed, also one that connected
+		// a second time (an old count).
+		if s.connects != s.closes {
+			m.fail("%s: store %s: %d connects, %d closes", what, s.name, s.connects, s.closes)
+		}
+	}
 	for _, s := range m.stores {
 		s.onFetch, s.onOpen, s.errConnect, s.errFolders = nil, nil, nil, nil
 	}

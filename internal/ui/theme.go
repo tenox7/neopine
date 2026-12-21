@@ -45,25 +45,27 @@ type Icons struct {
 	New, Deleted, Answered, Forwarded, Flagged, Attach, Marked, ToMe string
 	Inbox, Sent, Drafts, Trash, Junk, Archive, Folder, Container     string
 	Account, Bullet, More, HLine                                     string
-	Menu                                                             map[string]string
+	// BarFull and BarEmpty are the two cells of a progress bar.
+	BarFull, BarEmpty string
+	Menu              map[string]string
 }
 
 var (
 	emojiIcons = Icons{
 		New: "●", Deleted: "✗", Answered: "↩", Forwarded: "→", Flagged: "★", Attach: "📎", Marked: "✔", ToMe: "+",
 		Inbox: "📥", Sent: "📤", Drafts: "📄", Trash: "🚮", Junk: "🚫", Archive: "📦", Folder: "📁", Container: "📂",
-		Account: "👤", Bullet: "•", More: "…", HLine: "─",
+		Account: "👤", Bullet: "•", More: "…", HLine: "─", BarFull: "█", BarEmpty: "░",
 		Menu: map[string]string{"?": "❓", "c": "📝", "i": "📬", "l": "📁", "a": "📒", "b": "💾", "s": "🔧", "q": "🚪"},
 	}
 	unicodeIcons = Icons{
 		New: "N", Deleted: "D", Answered: "A", Forwarded: "F", Flagged: "*", Attach: "@", Marked: "X", ToMe: "+",
 		Inbox: " ", Sent: " ", Drafts: " ", Trash: " ", Junk: " ", Archive: " ", Folder: " ", Container: " ",
-		Account: "", Bullet: "•", More: "…", HLine: "─",
+		Account: "", Bullet: "•", More: "…", HLine: "─", BarFull: "█", BarEmpty: "░",
 	}
 	asciiIcons = Icons{
 		New: "N", Deleted: "D", Answered: "A", Forwarded: "F", Flagged: "*", Attach: "@", Marked: "X", ToMe: "+",
 		Inbox: " ", Sent: " ", Drafts: " ", Trash: " ", Junk: " ", Archive: " ", Folder: " ", Container: " ",
-		Account: "", Bullet: "*", More: ".", HLine: "─",
+		Account: "", Bullet: "*", More: ".", HLine: "─", BarFull: "#", BarEmpty: ".",
 	}
 )
 

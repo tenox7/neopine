@@ -16,6 +16,7 @@ import (
 	"github.com/tenox7/neopine/internal/backup"
 	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
+	"github.com/tenox7/neopine/internal/msg"
 )
 
 // cli is a test of "neopine backup": NeoPine's own directories are in a
@@ -330,24 +331,79 @@ func TestBackupDefaults(t *testing.T) {
 
 func TestBackupPrinter(t *testing.T) {
 	var out, errw bytes.Buffer
-	p := &backupPrinter{out: &out, err: &errw, tty: true}
-	p.event(backup.Event{Account: "a", Folder: "INBOX", Done: 1, Todo: 3})
-	p.event(backup.Event{Account: "a", Folder: "INBOX", Done: 2, Todo: 3}) // too soon: not shown
-	p.event(backup.Event{Account: "a", Folder: "INBOX", Done: 3, Todo: 3})
+	cols := 100
+	p := &backupPrinter{out: &out, err: &errw, tty: true, cols: func() int { return cols }}
+	sec := time.Second
+	counted := backup.Total{Folders: 2, Messages: 40, Todo: 40}
+	read := func(done int, d time.Duration) backup.Event {
+		t := counted
+		t.Done, t.Elapsed = done, d
+		return backup.Event{Account: "a", Folder: "INBOX", Done: done, Todo: 40, Total: t}
+	}
+	p.event(backup.Event{Account: "a", Counting: true})
+	p.event(backup.Event{Account: "a", Folder: "INBOX", Counting: true, Total: backup.Total{Folders: 1, Messages: 40}}) // too soon: not shown
+	p.event(backup.Event{Text: counted.Counted()})
+	p.event(read(1, sec)) // too soon
+	p.last = time.Time{}
+	p.event(read(10, 5*sec))
+	p.event(read(11, 5*sec)) // too soon
 	p.event(backup.Event{Account: "a", Text: "Sent: reading 1 of 1"})
 	p.event(backup.Event{Account: "a", Text: "a: Sent: message 1: gone", Err: true})
+	p.event(read(40, 20*sec)) // the end: always shown
 	p.clear()
-	if got, want := out.String(), "\r\x1b[Ka: INBOX: 1 of 3\r\x1b[Ka: INBOX: 3 of 3\r\x1b[Ka: Sent: reading 1 of 1\n"; got != want {
+	want := "\r\x1b[KCounting: 0 folders, 0 messages  a" +
+		"\r\x1b[KCounted 40 messages in 2 folders: 40 to read\n" +
+		"\r\x1b[K[######...................] 25%  10/40  2.0/s  15 s left  a: INBOX" +
+		"\r\x1b[Ka: Sent: reading 1 of 1\n" +
+		"\r\x1b[K[#########################] 100%  40/40  2.0/s  a: INBOX" +
+		"\r\x1b[K"
+	if got := out.String(); got != want {
 		t.Errorf("terminal:\n%q\n%q", got, want)
 	}
 	if errw.String() != "a: Sent: message 1: gone\n" {
 		t.Errorf("errors: %q", errw.String())
 	}
-	// Not a terminal, quiet: only the errors.
+
+	// The line is never as wide as the terminal: it would wrap. A narrow
+	// terminal gets no bar. A name from the server cannot send an escape.
+	ev := read(10, 5*sec)
+	ev.Folder = "Arch\x1b[2Jive/" + strings.Repeat("\u00e9t\u00e9/", 30)
+	for cols = 1; cols <= 200; cols++ {
+		line := p.line(ev)
+		if w := msg.Width(line); w >= cols && cols > 1 || strings.ContainsRune(line, 0x1b) {
+			t.Fatalf("%d columns: a line of %d: %q", cols, w, line)
+		}
+		if bar := strings.HasPrefix(line, "["); bar != (cols >= 60) {
+			t.Errorf("%d columns: bar %v: %q", cols, bar, line)
+		}
+	}
+	cols = 0 // not known: 80
+	if line := p.line(read(10, 5*sec)); line != "[#####...............] 25%  10/40  2.0/s  15 s left  a: INBOX" {
+		t.Errorf("width not known: %q", line)
+	}
+	// Nothing to read: no line.
+	if line := p.line(backup.Event{Account: "a", Total: backup.Total{Folders: 2, Messages: 40}}); line != "" {
+		t.Errorf("nothing to read: %q", line)
+	}
+
+	// Not a terminal: the lines of the log, no bar.
+	out.Reset()
+	errw.Reset()
+	p = &backupPrinter{out: &out, err: &errw}
+	p.event(backup.Event{Account: "a", Counting: true})
+	p.event(backup.Event{Text: counted.Counted()})
+	p.event(read(40, 20*sec))
+	p.event(backup.Event{Account: "a", Text: "Sent: reading 1 of 1"})
+	p.clear()
+	if got, want := out.String(), "Counted 40 messages in 2 folders: 40 to read\na: Sent: reading 1 of 1\n"; got != want {
+		t.Errorf("not a terminal:\n%q\n%q", got, want)
+	}
+	// Quiet: only the errors.
 	out.Reset()
 	errw.Reset()
 	p = &backupPrinter{out: &out, err: &errw, quiet: true}
-	p.event(backup.Event{Account: "a", Folder: "INBOX", Done: 1, Todo: 3})
+	p.event(backup.Event{Text: counted.Counted()})
+	p.event(read(1, sec))
 	p.event(backup.Event{Account: "a", Text: "Sent: reading 1 of 1"})
 	p.event(backup.Event{Account: "a", Text: "bad", Err: true})
 	if out.String() != "" || errw.String() != "bad\n" {

@@ -19,6 +19,7 @@ import (
 	"github.com/tenox7/neopine/internal/backend"
 	"github.com/tenox7/neopine/internal/backup"
 	"github.com/tenox7/neopine/internal/config"
+	"github.com/tenox7/neopine/internal/msg"
 	"github.com/tenox7/neopine/internal/term"
 )
 
@@ -162,6 +163,10 @@ func runBackup(ctx context.Context, args []string, d backupDefaults, stdout, std
 	p := &backupPrinter{out: stdout, err: stderr, quiet: *quiet}
 	if f, ok := stdout.(*os.File); ok && !*quiet {
 		p.tty = term.IsTerminal(f)
+		p.cols = func() int {
+			w, _, _ := xterm.GetSize(int(f.Fd()))
+			return w
+		}
 	}
 	o.Progress = p.event
 	if !*quiet {
@@ -206,13 +211,48 @@ func askPasswords(accts []*config.Account, creds *auth.Manager, stderr io.Writer
 }
 
 // backupPrinter writes the steps of a backup: a line for each folder with
-// new mail, and on a terminal one line that counts.
+// new mail, and on a terminal one line that shows how far the run is: a
+// bar, the speed and the time left.
 type backupPrinter struct {
 	out, err io.Writer
 	quiet    bool
 	tty      bool
-	shown    bool // the counting line is on the screen
+	cols     func() int // columns of the terminal; nil = 80
+	shown    bool       // the progress line is on the screen
 	last     time.Time
+}
+
+// line is the progress line of an event; "" when there is none.
+func (p *backupPrinter) line(e backup.Event) string {
+	cols := 80
+	if p.cols != nil {
+		if c := p.cols(); c > 0 {
+			cols = c
+		}
+	}
+	t := e.Total
+	var s string
+	switch {
+	case e.Counting:
+		s = t.Counting()
+	case t.Todo > 0:
+		// The bar gets a quarter of the line; a narrow terminal has none.
+		if n := min(30, cols/4); cols >= 60 {
+			s = "[" + t.Bar(n, "#", ".") + "] "
+		}
+		s += fmt.Sprintf("%d%%  %s", t.Percent(), t.Short())
+	default:
+		return ""
+	}
+	switch {
+	case e.Folder != "":
+		s += "  " + e.Account + ": " + e.Folder
+	case e.Account != "":
+		s += "  " + e.Account
+	}
+	// One column less than the terminal: a full line would wrap, and
+	// the next one could not replace it.
+	return msg.Truncate(msg.SanitizeLine(s), cols-1, "...")
 }
 
 func (p *backupPrinter) clear() {
@@ -229,10 +269,20 @@ func (p *backupPrinter) event(e backup.Event) {
 		fmt.Fprintln(p.err, e.Text)
 	case e.Text != "" && !p.quiet:
 		p.clear()
-		fmt.Fprintf(p.out, "%s: %s\n", e.Account, e.Text)
-	case p.tty && e.Todo > 0 && (time.Since(p.last) > 100*time.Millisecond || e.Done == e.Todo):
+		if e.Account != "" {
+			fmt.Fprintf(p.out, "%s: %s\n", e.Account, e.Text)
+		} else {
+			fmt.Fprintln(p.out, e.Text)
+		}
+	case e.Text != "" || !p.tty:
+	case time.Since(p.last) > 100*time.Millisecond || !e.Counting && e.Total.Done >= e.Total.Todo:
+		// 10 lines a second, and the line of the end.
+		line := p.line(e)
+		if line == "" {
+			return
+		}
 		p.last = time.Now()
-		fmt.Fprintf(p.out, "\r\x1b[K%s: %s: %d of %d", e.Account, e.Folder, e.Done, e.Todo)
+		fmt.Fprint(p.out, "\r\x1b[K"+line)
 		p.shown = true
 	}
 }

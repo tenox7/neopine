@@ -57,6 +57,9 @@ BACKUP copies all mail of all accounts into files on this computer.
   F  FORMAT    the format of a new backup (backup_format)
   ^C STOP      stop the backup that runs; the next one goes on from there
 
+A backup first counts the mail of all folders.  Then it shows a bar,
+the speed and the time that is left, from the speed so far.
+
 You can leave this screen while a backup runs.
 
 What a backup is:

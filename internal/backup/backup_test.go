@@ -491,11 +491,14 @@ func TestProgress(t *testing.T) {
 			last = e
 		}
 	}})
-	if len(lines) != 1 || lines[0] != "INBOX: reading 2 of 2" {
+	if len(lines) != 2 || lines[0] != "Counted 2 messages in 1 folder: 2 to read" || lines[1] != "INBOX: reading 2 of 2" {
 		t.Errorf("lines: %q", lines)
 	}
 	if last.Done != 2 || last.Todo != 2 || last.Account != "a" || last.Folder != "INBOX" || last.Stats.New != 2 {
 		t.Errorf("last event: %+v", last)
+	}
+	if tot := last.Total; tot.Folders != 1 || tot.Messages != 2 || tot.Todo != 2 || tot.Done != 2 || last.Counting {
+		t.Errorf("last event, the whole run: %+v", last)
 	}
 	if res.Bytes != int64(len(msgText(1, "x"))+len(msgText(2, "y"))) {
 		t.Errorf("bytes: %d", res.Bytes)

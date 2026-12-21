@@ -72,8 +72,11 @@ func (a *App) startBackup(full, verify bool) tea.Cmd {
 	send := a.send
 	var last time.Time
 	o.Progress = func(e backup.Event) {
-		// The numbers come for every message: the screen gets 10 a second.
-		if send == nil || e.Text == "" && e.Done != e.Todo && time.Since(last) < 100*time.Millisecond {
+		// The numbers come for every message and for every folder that
+		// is counted: the screen gets 10 a second, and the last of a
+		// folder and of the run.
+		end := !e.Counting && (e.Todo > 0 && e.Done == e.Todo || e.Total.Done >= e.Total.Todo)
+		if send == nil || e.Text == "" && !end && time.Since(last) < 100*time.Millisecond {
 			return
 		}
 		last = time.Now()
@@ -101,7 +104,11 @@ func (a *App) backupEvent(m backupEventMsg) {
 		return
 	}
 	m.job.last = m.ev
-	if m.ev.Text != "" {
+	switch {
+	case m.ev.Text == "":
+	case m.ev.Account == "":
+		m.job.log(m.ev.Text)
+	default:
 		m.job.log(m.ev.Account + ": " + m.ev.Text)
 	}
 }
@@ -341,6 +348,9 @@ func (s *BackupScreen) View(a *App, w, h int) []string {
 	} else {
 		head := len(lines)
 		var log []string
+		if j.running && !j.verify {
+			log = append(log, s.progress(a, j.last, width)...)
+		}
 		if j.running && j.last.Todo > 0 {
 			log = append(log, fmt.Sprintf("%s: %s: %d of %d", j.last.Account, j.last.Folder, j.last.Done, j.last.Todo))
 		}
@@ -367,6 +377,26 @@ func (s *BackupScreen) View(a *App, w, h int) []string {
 		lines = lines[:h]
 	}
 	return lines
+}
+
+// progress shows how far the run is: while it counts, the folders and
+// messages so far; then a bar, the speed and the time left.
+func (s *BackupScreen) progress(a *App, e backup.Event, width int) []string {
+	th := a.th
+	t := e.Total
+	switch {
+	case e.Counting:
+		line := t.Counting()
+		if e.Account != "" {
+			line += "  (" + e.Account + ")"
+		}
+		return []string{msg.Truncate(th.T(line), width, th.Icons.More)}
+	case t.Todo > 0:
+		pct := fmt.Sprintf(" %d%%", t.Percent())
+		bar := t.Bar(max(4, min(50, width-len(pct))), th.Icons.BarFull, th.Icons.BarEmpty)
+		return []string{bar + pct, msg.Truncate(th.T(t.Line()), width, th.Icons.More)}
+	}
+	return nil
 }
 
 func (s *BackupScreen) Help() string { return helpBackup }

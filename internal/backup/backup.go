@@ -8,6 +8,10 @@
 //
 // The backup reads mail and changes nothing on the server: the code here
 // has only the reading half of a mail.Store.
+//
+// A run has two passes. The first counts: it lists every folder of every
+// account, so the run knows how many messages it has to read (Total).
+// The second reads them.
 package backup
 
 import (
@@ -68,6 +72,11 @@ type Options struct {
 	wrapBox   func(box) box
 	opTimeout time.Duration
 	syncEvery int
+	// keepLists: how long the list of a folder from the count pass is
+	// good (0 = listFresh; under 0 = the folder is always listed again).
+	// keepUIDs: the most UIDs the count pass keeps (0 = maxKept).
+	keepLists time.Duration
+	keepUIDs  int
 }
 
 // Stats count what a run did.
@@ -91,6 +100,22 @@ type Event struct {
 	// Err: Text is an error.
 	Err   bool
 	Stats Stats
+	// Counting: the run still counts the mail (the first pass). Total
+	// then grows, and has nothing read yet.
+	Counting bool
+	Total    Total
+}
+
+// Total is the work of a whole run, over all accounts and folders. The
+// count pass finds it. The numbers are corrected while the run reads:
+// when a folder is listed again, and when a part cannot be read.
+type Total struct {
+	Folders  int // folders counted
+	Messages int // messages in them
+	Todo     int // messages to read: the backup does not have them yet
+	Done     int // of Todo: read
+	// Elapsed is the time since the reading began.
+	Elapsed time.Duration
 }
 
 // Result is what a run did.
@@ -112,6 +137,13 @@ const (
 	errorsInRow = 5
 	// maxProblems is the most error lines a Result keeps.
 	maxProblems = 1000
+	// listFresh: the list of a folder from the count pass is used for
+	// the reading when it is not older than this. Else the folder is
+	// listed again: a long run does not read from an old list.
+	listFresh = 5 * time.Minute
+	// maxKept is the most UIDs the count pass keeps in memory for the
+	// reading. Folders over it are listed again.
+	maxKept = 1 << 20
 )
 
 var errGiveUp = errors.New("too many errors")
@@ -142,6 +174,32 @@ type run struct {
 	res    *Result
 	acct   string
 	folder string
+
+	tot      Total
+	started  time.Time // the reading began
+	counting bool
+	kept     int // UIDs in the lists the count pass keeps
+	accts    []*counted
+}
+
+// counted is one account after the count pass.
+type counted struct {
+	st      Reader    // the connected store; nil when there is none
+	err     error     // why the account cannot be read
+	at      time.Time // when the count of the account ended
+	folders []mail.Folder
+	lists   map[string]*listed
+	// left: messages to read in the folders the run did not reach yet,
+	// as the count pass saw them.
+	left int
+}
+
+// listed is one folder as the count pass saw it.
+type listed struct {
+	srv  *mail.FolderState
+	err  error
+	at   time.Time // zero: not kept
+	todo int       // messages to read
 }
 
 // open opens the backup folder and locks it.
@@ -247,13 +305,33 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		return nil, err
 	}
 	defer r.close()
-	for _, src := range o.Sources {
+	accts := make([]*counted, len(o.Sources))
+	r.accts = accts
+	r.counting = true
+	for i, src := range o.Sources {
 		if ctx.Err() != nil {
 			break
 		}
-		r.account(ctx, src)
+		accts[i] = r.count(ctx, src)
 	}
+	r.counting = false
 	r.acct, r.folder = "", ""
+	if ctx.Err() == nil && r.tot.Folders > 0 {
+		r.note("%s", r.tot.Counted())
+	}
+	r.started = time.Now()
+	for i, src := range o.Sources {
+		if ctx.Err() != nil {
+			break
+		}
+		r.account(ctx, src, accts[i])
+	}
+	for _, c := range accts {
+		r.drop(c) // the accounts the run did not reach
+	}
+	// The last event: all that this run reads is read.
+	r.acct, r.folder = "", ""
+	r.event(Event{})
 	r.logRun(ctx.Err())
 	return r.res, ctx.Err()
 }
@@ -270,6 +348,10 @@ func (r *run) event(e Event) {
 		return
 	}
 	e.Account, e.Folder, e.Stats = r.acct, r.folder, r.res.Stats
+	e.Counting, e.Total = r.counting, r.tot
+	if !r.started.IsZero() {
+		e.Total.Elapsed = time.Since(r.started)
+	}
 	r.o.Progress(e)
 }
 
@@ -302,6 +384,31 @@ type acctRun struct {
 	// inRow counts the errors one after the other, over all folders: a
 	// server that is gone fails in each of them.
 	inRow int
+	c     *counted
+}
+
+// findAcctDir finds the directory of an account. It makes nothing: the
+// count pass only reads.
+func (r *run) findAcctDir(name string) (string, bool) {
+	base := encodeComponent(name)
+	want := strings.ToValidUTF8(name, badRune)
+	for n := 1; n <= 1000; n++ {
+		d := base
+		if n > 1 {
+			d = fmt.Sprintf("%s~%d", base, n)
+		}
+		data, err := r.f.ReadFile(path.Join(stateDir, d, "account.json"))
+		if err != nil {
+			return "", false
+		}
+		var m acctMeta
+		if ok := unsealJSON(data, &m); !ok {
+			return "", false
+		} else if m.Account == want {
+			return d, true
+		}
+	}
+	return "", false
 }
 
 // acctDir finds the directory of an account, or makes it. Two accounts
@@ -396,57 +503,224 @@ func (r *run) wanted(name string) bool {
 	return !match(r.o.Exclude)
 }
 
-func (r *run) account(ctx context.Context, src Source) {
+// pick gives the folders of an account that the run backs up, in the
+// order of the run.
+func (r *run) pick(folders []mail.Folder) []mail.Folder {
+	sort.SliceStable(folders, func(i, j int) bool { return folders[i].Name < folders[j].Name })
+	done := map[string]bool{}
+	var out []mail.Folder
+	for _, f := range folders {
+		if f.NoSelect || done[f.Name] || !r.wanted(f.Name) {
+			continue
+		}
+		done[f.Name] = true
+		out = append(out, f)
+	}
+	return out
+}
+
+// keepFor is how long a list of the count pass is good.
+func (r *run) keepFor() time.Duration {
+	if r.o.keepLists != 0 {
+		return r.o.keepLists
+	}
+	return listFresh
+}
+
+// old tells whether something the count pass got at this time is too
+// old to read from.
+func (r *run) old(at time.Time) bool {
+	return at.IsZero() || time.Since(at) >= r.keepFor()
+}
+
+// connect makes the store of an account, connects it and lists the
+// folders. What goes wrong is in c.err.
+func (r *run) connect(ctx context.Context, src Source, c *counted) {
+	c.st, c.err, c.folders = nil, nil, nil
+	if src.Open == nil {
+		c.err = errors.New("no store")
+		return
+	}
+	st, err := src.Open()
+	if err != nil {
+		c.err = err
+		return
+	}
+	if st == nil {
+		c.err = errors.New("no store")
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, r.timeout())
+	err = st.Connect(cctx)
+	cancel()
+	if err != nil {
+		st.Close()
+		c.err = fmt.Errorf("cannot connect: %w", err)
+		return
+	}
+	c.st = st
+	cctx, cancel = context.WithTimeout(ctx, r.timeout())
+	folders, err := st.Folders(cctx)
+	cancel()
+	if err != nil {
+		c.err = fmt.Errorf("cannot list the folders: %w", err)
+		return
+	}
+	c.folders = r.pick(folders)
+}
+
+// count is the first pass for one account: it connects, lists the
+// folders and their messages, and counts the messages the backup does
+// not have. It writes nothing and records no problem: account does, when
+// the run reaches the account. The store stays connected for it.
+func (r *run) count(ctx context.Context, src Source) *counted {
+	c := &counted{lists: map[string]*listed{}}
+	r.acct, r.folder = src.Name, ""
+	r.event(Event{}) // the account is named before it connects
+	defer func() { c.at = time.Now() }()
+	r.connect(ctx, src, c)
+	if c.err != nil {
+		return c
+	}
+	dir, known := r.findAcctDir(src.Name)
+	for _, f := range c.folders {
+		if ctx.Err() != nil {
+			return c
+		}
+		r.folder = f.Name
+		l := &listed{}
+		c.lists[f.Name] = l
+		cctx, cancel := context.WithTimeout(ctx, r.timeout())
+		l.srv, l.err = c.st.Open(cctx, f.Name)
+		cancel()
+		if ctx.Err() != nil {
+			l.srv, l.err = nil, nil // stopped: not an answer of the server
+			return c
+		}
+		l.at = time.Now()
+		r.tot.Folders++
+		if l.err == nil && l.srv != nil {
+			uids := uniq(l.srv.UIDs)
+			uv := l.srv.UIDValidity
+			if src.NoUIDs {
+				uv = 0
+			}
+			l.todo = len(uids)
+			if known && !r.o.Full && uv != 0 {
+				// As oneFolder does it: the UIDs of the state count
+				// only while the folder has the same UIDVALIDITY.
+				if old := loadFolderState(r.f, dir, f.Name, ""); old.uv == uv {
+					todo, _ := plan(old, uids, true)
+					l.todo = len(todo)
+				}
+			}
+			r.tot.Messages += len(uids)
+			r.tot.Todo += l.todo
+			c.left += l.todo
+			most := maxKept
+			if r.o.keepUIDs > 0 {
+				most = r.o.keepUIDs
+			}
+			if r.kept+len(l.srv.UIDs) > most {
+				l.srv, l.at = nil, time.Time{} // not kept: listed again
+			} else {
+				r.kept += len(l.srv.UIDs)
+			}
+		}
+		r.event(Event{})
+	}
+	r.folder = ""
+	return c
+}
+
+// again connects an account a second time: the count pass was long ago
+// (a long run, an account that waited for the ones before it). The run
+// then reads as a run with no count pass does: a new connection, a new
+// list of the folders, and each folder listed when its turn comes. Only
+// the numbers of the count stay.
+func (r *run) again(ctx context.Context, src Source, c *counted) {
+	if c.st != nil {
+		c.st.Close()
+	}
+	for _, l := range c.lists {
+		l.srv, l.err, l.at = nil, nil, time.Time{}
+	}
+	r.connect(ctx, src, c)
+}
+
+// closeIdle closes the stores of the accounts that wait for their turn
+// longer than a list is good. Their turn connects again (again): a
+// connection that was idle for an hour is often dead when it is used.
+func (r *run) closeIdle(cur *counted) {
+	for _, c := range r.accts {
+		if c != nil && c != cur && c.st != nil && r.old(c.at) {
+			c.st.Close()
+			c.st = nil
+		}
+	}
+}
+
+// drop ends an account: its store is closed, and the messages of the
+// folders the run did not reach leave the total.
+func (r *run) drop(c *counted) {
+	if c == nil {
+		return
+	}
+	r.tot.Todo -= c.left
+	c.left = 0
+	c.lists = nil
+	if c.st != nil {
+		c.st.Close()
+		c.st = nil
+	}
+}
+
+func (r *run) account(ctx context.Context, src Source, c *counted) {
 	r.acct, r.folder = src.Name, ""
 	r.res.Accounts++
+	if c == nil {
+		c = &counted{lists: map[string]*listed{}} // not counted: connects below
+	}
+	defer r.drop(c)
 	dir, err := r.acctDir(src.Name)
 	if err != nil {
 		r.problem(err)
 		return
 	}
-	if src.Open == nil {
-		r.problem(errors.New("no store"))
+	if r.old(c.at) {
+		r.again(ctx, src, c)
+	}
+	if c.err != nil {
+		r.problem(c.err)
 		return
 	}
-	st, err := src.Open()
-	if err != nil {
-		r.problem(err)
-		return
-	}
-	defer st.Close()
-	cctx, cancel := context.WithTimeout(ctx, r.timeout())
-	err = st.Connect(cctx)
-	cancel()
-	if err != nil {
-		r.problem(fmt.Errorf("cannot connect: %w", err))
-		return
-	}
-	cctx, cancel = context.WithTimeout(ctx, r.timeout())
-	folders, err := st.Folders(cctx)
-	cancel()
-	if err != nil {
-		r.problem(fmt.Errorf("cannot list the folders: %w", err))
-		return
-	}
-	sort.SliceStable(folders, func(i, j int) bool { return folders[i].Name < folders[j].Name })
-	a := &acctRun{dir: dir, used: r.usedPaths(dir), noUIDs: src.NoUIDs}
-	done := map[string]bool{}
-	for _, f := range folders {
+	a := &acctRun{dir: dir, used: r.usedPaths(dir), noUIDs: src.NoUIDs, c: c}
+	for _, f := range c.folders {
 		if ctx.Err() != nil {
 			return
 		}
-		if f.NoSelect || done[f.Name] || !r.wanted(f.Name) {
-			continue
-		}
-		done[f.Name] = true
+		r.closeIdle(c)
 		r.folder = f.Name
-		if err := r.oneFolder(ctx, st, a, f); errors.Is(err, errGiveUp) {
+		l := c.lists[f.Name]
+		delete(c.lists, f.Name)
+		if err := r.oneFolder(ctx, c.st, a, f, l); errors.Is(err, errGiveUp) {
 			r.folder = ""
 			r.problem(fmt.Errorf("stopped after %d errors in a row", errorsInRow))
 			return
 		}
 	}
 	r.folder = ""
+}
+
+// list gives the messages of a folder: as the count pass saw them, when
+// that was a moment ago; else the folder is listed again.
+func (r *run) list(ctx context.Context, src Reader, name string, l *listed) (*mail.FolderState, error) {
+	if l != nil && !r.old(l.at) {
+		return l.srv, l.err
+	}
+	cctx, cancel := context.WithTimeout(ctx, r.timeout())
+	defer cancel()
+	return src.Open(cctx, name)
 }
 
 // mailboxError tells about a mailbox of the backup that cannot be used.
@@ -574,15 +848,30 @@ func plan(st *folderState, uids []mail.UID, trust bool) (todo []mail.UID, seen m
 	return append(todo, fresh...), seen
 }
 
-func (r *run) oneFolder(ctx context.Context, src Reader, a *acctRun, f mail.Folder) error {
+// oneFolder backs up one folder. l is the folder as the count pass saw
+// it, or nil.
+func (r *run) oneFolder(ctx context.Context, src Reader, a *acctRun, f mail.Folder, l *listed) error {
 	r.res.Folders++
+	// est, the count of the first pass, gives its place in the total to
+	// the real count of this pass (planned), or leaves the total when
+	// the folder cannot be read.
+	est, planned := 0, false
+	if l != nil {
+		est = l.todo
+		if a.c != nil {
+			a.c.left -= est
+		}
+	}
+	defer func() {
+		if !planned {
+			r.tot.Todo -= est
+		}
+	}()
 	st := loadFolderState(r.f, a.dir, f.Name, "")
 	a.place(st, f, r.w.suffix())
 	mailbox := path.Join(a.dir, st.path)
 
-	cctx, cancel := context.WithTimeout(ctx, r.timeout())
-	srv, err := src.Open(cctx, f.Name)
-	cancel()
+	srv, err := r.list(ctx, src, f.Name, l)
 	if err != nil {
 		r.problem(fmt.Errorf("cannot open: %w", err))
 		return nil
@@ -636,6 +925,10 @@ func (r *run) oneFolder(ctx context.Context, src Reader, a *acctRun, f mail.Fold
 		}
 		todo, seen = plan(st, uids, trust)
 	}
+	read := 0
+	r.tot.Todo += len(todo) - est
+	planned = true
+	defer func() { r.tot.Todo -= len(todo) - read }() // what this run did not read
 	if len(todo) > 0 {
 		r.note("%s: reading %d of %d", f.Name, len(todo), len(uids))
 	}
@@ -664,6 +957,8 @@ func (r *run) oneFolder(ctx context.Context, src Reader, a *acctRun, f mail.Fold
 		cctx, cancel := context.WithTimeout(ctx, r.timeout())
 		m, err := src.Fetch(cctx, f.Name, uid)
 		cancel()
+		read++
+		r.tot.Done++
 		switch {
 		case errors.Is(err, mail.ErrNotFound):
 			continue // removed since the folder was opened
@@ -721,6 +1016,7 @@ func (r *run) oneFolder(ctx context.Context, src Reader, a *acctRun, f mail.Fold
 		if sinceSave >= every || time.Since(lastSave) > 10*time.Second {
 			save()
 			sinceSave, lastSave = 0, time.Now()
+			r.closeIdle(a.c)
 		}
 		r.event(Event{Done: i + 1, Todo: len(todo)})
 	}

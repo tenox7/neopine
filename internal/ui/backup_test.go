@@ -345,11 +345,16 @@ func TestBackupStop(t *testing.T) {
 	for _, m := range got {
 		ta.msg(m)
 	}
-	if len(j.lines) == 0 || !strings.Contains(j.lines[0], ": INBOX: reading 12 of 12") {
+	// The run counted all folders before it began to read.
+	if len(j.lines) != 2 || j.lines[0] != "Counted 42 messages in 9 folders: 42 to read" || !strings.Contains(j.lines[1], ": INBOX: reading 12 of 12") {
 		t.Fatalf("lines: %q", j.lines)
 	}
 	if !strings.Contains(ta.body(), "INBOX: reading 12 of 12") || !strings.Contains(ta.body(), "0 new messages (0 bytes), 0 errors so far") {
 		t.Errorf("screen while it runs:\n%s", ta.body())
+	}
+	// The bar: nothing is read yet, so no speed and no time left.
+	if body := ta.body(); !strings.Contains(body, strings.Repeat(ta.a.th.Icons.BarEmpty, 20)+" 0%") || !strings.Contains(body, "\n  0 of 42 messages\n") {
+		t.Errorf("no bar while it runs:\n%s", body)
 	}
 	// ^C stops it, and does not quit NeoPine.
 	ta.key("ctrl+c")
@@ -471,5 +476,73 @@ func TestBackupView(t *testing.T) {
 	ta.a.backupDone(backupDoneMsg{job: ta.a.backup, err: backup.ErrLocked})
 	if !strings.Contains(ta.a.status, "Backup failed: another backup is running") {
 		t.Errorf("status: %q", ta.a.status)
+	}
+}
+
+// TestBackupProgress: while a backup runs, the screen shows the count,
+// then a bar, the speed and the time left.
+func TestBackupProgress(t *testing.T) {
+	ta, _ := backupApp(t, "")
+	job := &backupJob{running: true}
+	ta.a.backup = job
+	ev := func(e backup.Event) string {
+		ta.a.backupEvent(backupEventMsg{job: job, ev: e})
+		return ta.body()
+	}
+	// Before the first event: no numbers that are not known.
+	if body := ta.body(); strings.Contains(body, "Counting") || strings.Contains(body, "%") {
+		t.Errorf("before the first event:\n%s", body)
+	}
+	body := ev(backup.Event{Account: "Work", Folder: "INBOX", Counting: true, Total: backup.Total{Folders: 12, Messages: 3456, Todo: 3000}})
+	if !strings.Contains(body, "Counting: 12 folders, 3456 messages  (Work)") || strings.Contains(body, "%") {
+		t.Errorf("counting:\n%s", body)
+	}
+	// The line of the count is in the log, with no account before it.
+	body = ev(backup.Event{Text: "Counted 3456 messages in 12 folders: 3000 to read", Total: backup.Total{Folders: 12, Messages: 3456, Todo: 3000}})
+	if !strings.Contains(body, "\n  Counted 3456 messages in 12 folders: 3000 to read") || strings.Contains(body, "Counting:") {
+		t.Errorf("counted:\n%s", body)
+	}
+	tot := backup.Total{Folders: 12, Messages: 3456, Todo: 3000, Done: 750, Elapsed: 30 * time.Second}
+	body = ev(backup.Event{Account: "Work", Folder: "INBOX", Done: 50, Todo: 200, Total: tot})
+	full, empty := ta.a.th.Icons.BarFull, ta.a.th.Icons.BarEmpty
+	if full == "" || empty == "" || full == empty {
+		t.Fatalf("bar cells: %q %q", full, empty)
+	}
+	// 100 columns: the bar has 50 cells.
+	bar := strings.Repeat(full, 12) + strings.Repeat(empty, 38) + " 25%"
+	for _, want := range []string{bar, "750 of 3000 messages, 25 a second, about 2 min left", "Work: INBOX: 50 of 200", "0 new messages"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the screen lacks %q:\n%s", want, body)
+		}
+	}
+	// Each look has cells for the bar, and the bar fits a small screen.
+	for _, look := range []string{"modern", "alpine", "vt"} {
+		th := NewTheme(look, ta.a.cfg.General, ta.a.cfg.Theme)
+		if th.Icons.BarFull == "" || th.Icons.BarEmpty == "" || th.Icons.BarFull == th.Icons.BarEmpty {
+			t.Errorf("look %s: bar cells %q %q", look, th.Icons.BarFull, th.Icons.BarEmpty)
+		}
+	}
+	for _, size := range [][2]int{{80, 24}, {40, 12}, {20, 8}, {200, 50}} {
+		ta.msg(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, l := range strings.Split(ta.a.View().Content, "\n") {
+			if w := ansi.StringWidth(l); w > ta.a.w {
+				t.Fatalf("%v: a line of %d columns: %q", size, w, ansi.Strip(l))
+			}
+		}
+		if size[1] >= 24 && !strings.Contains(ta.body(), "25%") {
+			t.Errorf("%v: no bar:\n%s", size, ta.body())
+		}
+	}
+	// The end: the bar goes away with the run.
+	job.running = false
+	ta.a.backupDone(backupDoneMsg{job: job, res: &backup.Result{Stats: backup.Stats{New: 3000}}})
+	if body := ta.body(); strings.Contains(body, "%") || !strings.Contains(body, "Backup done: 3000 new messages") {
+		t.Errorf("after the run:\n%s", body)
+	}
+	// A check of the backup has no bar.
+	job = &backupJob{running: true, verify: true}
+	ta.a.backup = job
+	if body := ev(backup.Event{Total: tot}); strings.Contains(body, "%") {
+		t.Errorf("verify:\n%s", body)
 	}
 }
