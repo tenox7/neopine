@@ -122,7 +122,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
-		K("Z", "Unsubscribe"),
+		K("Z", "Unsubscribe"), K(spamKey, spamName(s.f)),
 	}
 	nameUndo(a, keys)
 	return append(keys, userKeys(a, "view")...)
@@ -282,6 +282,22 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		return a.forward(s.f, s.uid), true
 	case "v":
 		return a.moveTo(s.f, []mail.UID{s.uid}, true), true
+	case spamKey:
+		i := s.f.indexOf(s.uid)
+		next := s.f.UIDAt(i + 1)
+		was := s.f.Flags(s.uid).Has(mail.FlagDeleted)
+		cmd := a.reportSpam(s.f, []mail.UID{s.uid})
+		gone := s.f.indexOf(s.uid) < 0
+		if a.prompt != nil || !gone && (was || !s.f.Flags(s.uid).Has(mail.FlagDeleted)) {
+			return cmd, true // a question comes first, or nothing was done
+		}
+		if j := s.f.indexOf(next); next != 0 && j >= 0 {
+			return tea.Batch(cmd, a.viewMessage(j)), true
+		}
+		if gone {
+			a.Pop() // the message moved away and was the last one
+		}
+		return cmd, true
 	case "e":
 		return a.export(s.f, s.uid), true
 	case "|":

@@ -26,6 +26,13 @@ const (
 	FlagDeleted   Flag = `\Deleted`
 	FlagDraft     Flag = `\Draft`
 	FlagForwarded Flag = `$Forwarded`
+	// The keywords of a spam report (the IANA registry of IMAP and JMAP
+	// keywords, RFC 9051): the user says a message is junk, or is not.
+	// A server can learn from them. A message has at most one of the
+	// first two.
+	FlagJunk     Flag = `$Junk`
+	FlagNotJunk  Flag = `$NotJunk`
+	FlagPhishing Flag = `$Phishing`
 )
 
 // Flags is a set of message flags.

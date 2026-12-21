@@ -35,13 +35,18 @@ type move struct {
 	local  *Account // dest is a folder of this local account (trash_folder = "local:NAME")
 	create bool     // make dest first (V to a new folder)
 	label  string   // dest in messages: Trash, or the name in quotes
-	key    string   // the key that made it: D or V
+	key    string   // the key that made it: D, V or !
 	now    bool     // it does not wait
 	at     time.Time
+	// spam: the move is a spam report (spamJunk) or takes one back
+	// (spamNotJunk): the messages get the keyword first (spam.go).
+	spam spamKind
 
 	// What run did.
 	err  error
 	left bool // copied, but the originals stay marked deleted (mail.ErrLeftDeleted)
+	// markErr: the server did not take the keyword. The mail moved.
+	markErr error
 }
 
 // undoCap: a move waits at most this many times undo_seconds, also when
@@ -152,7 +157,7 @@ func joinMoves(list []*move) []*move {
 	var out []*move
 	for _, m := range list {
 		i := slices.IndexFunc(out, func(o *move) bool {
-			return o.acct == m.acct && o.folder == m.folder && o.uv == m.uv && o.dest == m.dest && o.local == m.local
+			return o.acct == m.acct && o.folder == m.folder && o.uv == m.uv && o.dest == m.dest && o.local == m.local && o.spam == m.spam
 		})
 		if i < 0 {
 			c := *m
@@ -184,6 +189,10 @@ func (m *move) run(ctx context.Context) {
 			return
 		}
 	}
+	// A spam report: the keyword first, so the message has it when it
+	// comes to the Junk folder (a server learns from one or the other).
+	// A server that takes no keyword still gets the move.
+	m.markErr = markSpam(ctx, st, m.folder, m.uids, m.spam)
 	err := st.Move(ctx, m.folder, m.uids, m.dest)
 	switch {
 	case errors.Is(err, mail.ErrLeftDeleted):
@@ -230,7 +239,7 @@ func (a *App) handleMovesDone(m movesDoneMsg) tea.Cmd {
 	f := a.folder
 	var okN int
 	var okLabel, left string
-	var fail error
+	var fail, noMark error
 	for _, j := range m.jobs {
 		here := f != nil && f.acct == j.acct && f.name == j.folder
 		switch {
@@ -266,6 +275,10 @@ func (a *App) handleMovesDone(m movesDoneMsg) tea.Cmd {
 				okLabel = j.label
 			}
 			okN += len(j.uids)
+			if j.markErr != nil && noMark == nil {
+				noMark = j.markErr
+				a.debugf("spam mark %s/%s: %v", j.acct.Name(), j.folder, j.markErr)
+			}
 		}
 	}
 	switch {
@@ -274,6 +287,8 @@ func (a *App) handleMovesDone(m movesDoneMsg) tea.Cmd {
 		a.Error("%v", fail)
 	case left != "":
 		a.Status("%s", left)
+	case okN > 0 && noMark != nil:
+		a.Status("%s moved to %s. The server did not take the mark (%s)", capital(count(okN)), okLabel, firstLine(noMark.Error()))
 	case okN > 0:
 		a.Status("%s moved to %s", capital(count(okN)), okLabel)
 	}

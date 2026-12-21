@@ -81,6 +81,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
 		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"),
 		K("(", "NarrowName"), K(")", "WidenName"), K("Q", "Quit"),
+		K(spamKey, spamName(a.folder)),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -187,6 +188,8 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return a.forward(f, f.UIDAt(f.cur)), true
 	case "v":
 		return a.moveTo(f, f.Targets(), true), true
+	case spamKey:
+		return a.reportSpam(f, f.Targets()), true
 	case "e":
 		return a.export(f, f.UIDAt(f.cur)), true
 	case "|":

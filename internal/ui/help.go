@@ -105,21 +105,27 @@ One line per message:
 Moving:   arrows, P/N, - and Space page, Home/End, Tab next new message
 Viewing:  Return or > opens; a double click opens
 Acting:   D delete (moves to Trash; see Setup > Accounts > F)
-          U undo the last D or V; on a message marked D: undelete
+          U undo the last D, V or !; on a message marked D: undelete
           X expunge (asks, then removes marked mail for good)
           R reply     F forward     V move to another folder
+          ! report spam: the mail goes to the Junk folder
           * flag      E export to a file    | pipe to a command
           T take the sender's address into the address book
           W search (headers here, then the server)    $ sort
           G go to another folder      ^R check for new mail now
 
-When messages are marked, D, U, V and * work on all of them.
+When messages are marked, D, U, V, ! and * work on all of them.
 
-D and V take the mail out of the list at once.  The server moves it 60
-seconds after your last D, V or U (undo-seconds in Setup > Config; 0 =
-at once).  Until then U brings the last ones back.  The status line
+D, V and ! take the mail out of the list at once.  The server moves it
+60 seconds after your last D, V, ! or U (undo-seconds in Setup > Config;
+0 = at once).  Until then U brings the last ones back.  The status line
 tells how many messages wait.  They also move when you open another
 folder, press X, or quit.
+
+Spam:  ! marks the mail as junk for the server ($Junk) and moves it to
+the Junk folder.  A server can learn from that; which servers do is
+their own matter.  In the Junk folder ! is the reverse: the mail is
+marked as not junk and goes to INBOX.
 
 Headers load as you scroll, so very large folders open at once.
 New mail is noticed at once (IMAP IDLE) or every check-interval seconds.
@@ -184,7 +190,8 @@ const helpViewer = `HELP FOR THE MESSAGE TEXT
 Moving:   arrows scroll, Space and - page, Home/End, the mouse wheel
           N and P go to the next and previous message
 Acting:   R reply   F forward   D delete   V move   * flag
-          U undo the last D or V (it shows the message again)
+          ! report spam (to Junk; in the Junk folder: not spam, to INBOX)
+          U undo the last D, V or ! (it shows the message again)
           E export  | pipe      T take address      W search the text
 Parts:    > lists the attachments: view, save, pipe, open
 Headers:  H shows every header line, H again the short form

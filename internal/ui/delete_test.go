@@ -126,9 +126,53 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 }
 
 // run executes a command and every command that follows from it.
+//
+// A command that does not answer in ta.wait is taken for a timer and
+// left alone. A move command is never a timer: while the App says that
+// one runs (App.moving), run waits for the answers of the commands it
+// left. Else a move that is only slow (the race detector, a loaded
+// computer) would go on behind the test, and the test would look at a
+// folder in the middle of a move.
 func (ta *testApp) run(cmd tea.Cmd) {
 	queue := []tea.Cmd{cmd}
-	for steps := 0; len(queue) > 0 && steps < 500; steps++ {
+	var late []chan tea.Msg // the commands that did not answer in time
+	handle := func(m tea.Msg) {
+		if raw, ok := m.(tea.RawMsg); ok {
+			ta.raw = append(ta.raw, fmt.Sprint(raw.Msg)) // what goes straight to the terminal
+		}
+		if b, ok := m.(tea.BatchMsg); ok {
+			queue = append(queue, b...)
+		} else if seq, ok := cmdList(m); ok {
+			queue = append(queue, seq...) // tea.Sequence: one after the other
+		} else if m != nil {
+			_, next := ta.a.Update(m)
+			queue = append(queue, next)
+		}
+	}
+	// lateAnswer waits for one of the commands that were left, while a
+	// move runs. It tells whether an answer came.
+	lateAnswer := func() bool {
+		for end := time.Now().Add(30 * time.Second); ta.a.moving > 0 && len(late) > 0 && time.Now().Before(end); {
+			for i, ch := range late {
+				select {
+				case m := <-ch:
+					late = slices.Delete(late, i, i+1)
+					handle(m)
+					return true
+				default:
+				}
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		return false
+	}
+	for steps := 0; steps < 500; steps++ {
+		if len(queue) == 0 {
+			if !lateAnswer() {
+				return
+			}
+			continue
+		}
 		c := queue[0]
 		queue = queue[1:]
 		if c == nil {
@@ -138,18 +182,9 @@ func (ta *testApp) run(cmd tea.Cmd) {
 		go func() { ch <- c() }()
 		select {
 		case m := <-ch:
-			if raw, ok := m.(tea.RawMsg); ok {
-				ta.raw = append(ta.raw, fmt.Sprint(raw.Msg)) // what goes straight to the terminal
-			}
-			if b, ok := m.(tea.BatchMsg); ok {
-				queue = append(queue, b...)
-			} else if seq, ok := cmdList(m); ok {
-				queue = append(queue, seq...) // tea.Sequence: one after the other
-			} else if m != nil {
-				_, next := ta.a.Update(m)
-				queue = append(queue, next)
-			}
-		case <-time.After(ta.wait): // a tick: drop it
+			handle(m)
+		case <-time.After(ta.wait): // a timer, or a command that is slow
+			late = append(late, ch)
 		}
 	}
 }
