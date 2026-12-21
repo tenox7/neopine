@@ -27,6 +27,8 @@ type Folder struct {
 	// hidden: taken out of the view while their move waits or runs. The
 	// server still has them, so a reload must not show them again.
 	hidden map[mail.UID]bool
+	// filter: the view has only the messages that match (filter.go).
+	filter *filter
 }
 
 // NewFolder makes the model of a freshly opened folder.
@@ -119,7 +121,8 @@ func (f *Folder) AddEnvelopes(envs []*mail.Envelope, asked []mail.UID) {
 		}
 		f.envs[e.UID] = e
 	}
-	if f.needsAll() && !f.sorted && f.haveAll() {
+	// With a filter, a header that came can put its message in the view.
+	if f.filter != nil && len(envs) > 0 || f.needsAll() && !f.sorted && f.haveAll() {
 		uid := f.UIDAt(f.cur)
 		f.resort()
 		f.cur = max(0, f.indexOf(uid))
@@ -155,6 +158,9 @@ func (f *Folder) Reload(st *mail.FolderState) int {
 		f.hidden = nil
 		f.flags = map[mail.UID]mail.Flags{}
 		f.marked = map[mail.UID]bool{}
+		if f.filter != nil {
+			f.filter.hits = nil // the answer of the server named other messages
+		}
 	}
 	added := 0
 	keep := map[mail.UID]bool{}
@@ -208,7 +214,7 @@ func (f *Folder) indexOf(uid mail.UID) int {
 func (f *Folder) resort() {
 	f.order = make([]mail.UID, 0, len(f.state.UIDs))
 	for _, u := range f.state.UIDs {
-		if !f.hidden[u] {
+		if !f.hidden[u] && f.passes(u) {
 			f.order = append(f.order, u)
 		}
 	}
@@ -303,9 +309,13 @@ func (f *Folder) firstInteresting() int {
 	return len(f.order) - 1
 }
 
-// Counts returns unseen and deleted counts (from what is known).
+// Counts returns unseen and deleted counts (from what is known). They
+// are the counts of the folder: a filter does not change them.
 func (f *Folder) Counts() (unseen, deleted int) {
-	for _, uid := range f.order {
+	for _, uid := range f.state.UIDs {
+		if f.hidden[uid] {
+			continue
+		}
 		fl := f.Flags(uid)
 		if fl == nil {
 			continue

@@ -19,6 +19,8 @@ type Prompt struct {
 	Extra   []Key     // more keys shown in the key menu (handled by OnKey)
 	// OnKey handles keys that are not editing keys (Tab completion, ^T).
 	OnKey func(a *App, k string) (tea.Cmd, bool)
+	// OnChange runs when the text of the input changed (a key, a paste).
+	OnChange func(a *App, v string)
 	// Done gets the answer: the input text or the choice's key; ok=false
 	// when cancelled.
 	Done func(a *App, value string, ok bool) tea.Cmd
@@ -72,6 +74,16 @@ func (a *App) Choose(question string, choices []Key, done func(a *App, k string)
 	}
 }
 
+// changed calls OnChange when the input has another text than before.
+func (p *Prompt) changed(a *App, before string) {
+	if p.OnChange == nil || p.Input == nil {
+		return
+	}
+	if v := p.Input.Value(); v != before {
+		p.OnChange(a, v)
+	}
+}
+
 // keys is the key menu while the prompt is up.
 func (p *Prompt) keys() []Key {
 	var ks []Key
@@ -103,7 +115,9 @@ func (p *Prompt) handleKey(a *App, k string, m tea.KeyPressMsg) tea.Cmd {
 		if k == "enter" {
 			return finish(p.Input.Value(), true)
 		}
+		before := p.Input.Value()
 		p.Input.HandleKey(m)
+		p.changed(a, before)
 		return nil
 	}
 	if k == "enter" && p.Default != "" {

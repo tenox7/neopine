@@ -49,10 +49,14 @@ func (s *IndexScreen) Info(a *App) string {
 	if f == nil {
 		return ""
 	}
-	if f.Count() == 0 {
-		return fmt.Sprintf("Folder: %s  No Messages", f.name)
+	name := f.name
+	if f.filter != nil {
+		name += "  Filter: " + msg.Truncate(f.filter.text, 20, "...")
 	}
-	info := fmt.Sprintf("Folder: %s  Message %d of %d", f.name, f.cur+1, f.Count())
+	if f.Count() == 0 {
+		return fmt.Sprintf("Folder: %s  No Messages", name)
+	}
+	info := fmt.Sprintf("Folder: %s  Message %d of %d", name, f.cur+1, f.Count())
 	if fl := f.Flags(f.UIDAt(f.cur)); fl != nil {
 		switch {
 		case fl.Has(mail.FlagDeleted):
@@ -81,7 +85,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
 		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"),
 		K("(", "NarrowName"), K(")", "WidenName"), K("Q", "Quit"),
-		K(spamKey, spamName(a.folder)),
+		K(spamKey, spamName(a.folder)), K("/", "Filter"),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -144,6 +148,9 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		}
 		return a.viewMessage(f.cur), true
 	case "<", ",", "left", "esc":
+		if k == "esc" && a.endFilter(f) {
+			break // Esc ends the filter first
+		}
 		if s.lay.fw > 0 && s.fl != nil {
 			// The folders are on the screen: the keys go to them.
 			s.inFolders = true
@@ -196,8 +203,10 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return a.pipe(f, f.UIDAt(f.cur)), true
 	case "t":
 		return a.takeAddr(f.EnvAt(f.cur)), true
-	case "w", "/", "ctrl+w":
+	case "w", "ctrl+w":
 		return a.whereIs(f, s), true
+	case "/":
+		return a.filterIndex(f), true
 	case "$":
 		return a.sortPrompt(f), true
 	case "=":
@@ -293,6 +302,9 @@ func (s *IndexScreen) Fetch(a *App) tea.Cmd {
 		uids = f.NeedAll()
 	} else {
 		uids = f.Need(s.top-s.height, s.top+2*s.height)
+	}
+	if f.filter != nil {
+		uids = append(uids, f.needFolder()...) // a filter matches loaded headers
 	}
 	cmds := []tea.Cmd{s.syncPreview(a), s.previewPictures(a), s.syncFolders(a)}
 	for len(uids) > 0 {

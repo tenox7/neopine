@@ -382,7 +382,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return nil
 	case tea.PasteMsg:
 		if a.prompt != nil && a.prompt.Input != nil {
+			before := a.prompt.Input.Value()
 			a.prompt.Input.Insert(m.Content)
+			a.prompt.changed(a, before)
 			return nil
 		}
 		return a.top().Update(a, m)

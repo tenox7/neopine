@@ -77,6 +77,7 @@ type monkeyRun struct {
 	undo  bool // undo_seconds is on: D and V wait, and the monkey ends the wait now and then
 	// Counts for the log: events with a move that waits, undos, moves done.
 	waited, undone, moved int
+	filtered              int // events with a filter on the index
 }
 
 func monkey(t *testing.T, seed uint64, steps int) {
@@ -124,7 +125,7 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	m.checkMail()
-	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done", m.undo, m.waited, m.undone, m.moved)
+	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter", m.undo, m.waited, m.undone, m.moved, m.filtered)
 }
 
 // start makes a new App on the same demo store (stores are kept by
@@ -371,6 +372,19 @@ func (m *monkeyRun) checkHidden() {
 	}
 	if f.Count() > 0 && (f.cur < 0 || f.cur >= f.Count()) {
 		m.fail("the cursor is at %d of %d messages", f.cur, f.Count())
+	}
+	// The filter (the / key): the index has every message that the
+	// filter lets in and that no move hides, and no other. With no
+	// filter that is every message of the folder.
+	for _, u := range f.state.UIDs {
+		if want := !f.hidden[u] && f.passes(u); want != shown[u] {
+			m.fail("message %d: in the index %v, want %v (filter %+v)", u, shown[u], want, f.filter)
+		}
+	}
+	if f.filter != nil {
+		m.filtered++
+	} else if f.Count() != f.total() {
+		m.fail("no filter, and the index shows %d of %d messages", f.Count(), f.total())
 	}
 }
 

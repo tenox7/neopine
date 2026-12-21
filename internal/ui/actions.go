@@ -516,9 +516,15 @@ type searchDoneMsg struct {
 	uids []mail.UID
 	err  error
 	jump bool
+	// filter: the search is for the filter of this folder (filter.go).
+	filter *Folder
 }
 
 func (a *App) handleSearch(m searchDoneMsg) {
+	if m.filter != nil {
+		a.filterAnswer(m)
+		return
+	}
 	f := a.folder
 	if m.err != nil {
 		a.Error("Search: %v", m.err)
@@ -558,7 +564,7 @@ func (a *App) handleSearch(m searchDoneMsg) {
 		a.Status("%q not found", m.word)
 		return
 	}
-	a.Status("%d message%s marked; D, U, S, * now work on all of them", n, plural(n))
+	a.Status("%d message%s marked; D, U, V, ! and * now work on all of them", n, plural(n))
 }
 
 func (a *App) sortPrompt(f *Folder) tea.Cmd {
