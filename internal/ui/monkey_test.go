@@ -78,8 +78,14 @@ type monkeyRun struct {
 	// Counts for the log: events with a move that waits, undos, moves done.
 	waited, undone, moved int
 	filtered              int // events with a filter on the index
+	dropped               int // events with a dropped file in the message that is written
 	// files: message files of the command line; a new App gets them too.
 	files []string
+	// drop: a file that exists; a paste of its path is a dropped file.
+	drop string
+	// noCopy: the monkey turned keep_removed off in Setup at some time.
+	// A removal it then confirmed leaves no copy, by the user's choice.
+	noCopy bool
 }
 
 func monkey(t *testing.T, seed uint64, steps int) {
@@ -102,6 +108,10 @@ func monkey(t *testing.T, seed uint64, steps int) {
 	if seed%4 >= 2 {
 		general += "preview_side = \"right\"\n"
 	}
+	m.drop = filepath.Join(t.TempDir(), "dropped file.txt")
+	if err := os.WriteFile(m.drop, []byte("a dropped file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m.start(general)
 	m.ids, m.acct = m.storeIDs(), m.acctName()
 	if len(m.ids) == 0 {
@@ -117,6 +127,12 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		m.event()
 		m.checkView()
 		m.checkHidden()
+		if s := m.ta.a.composer(); s != nil && len(s.attach) > 0 {
+			m.dropped++
+		}
+		if !config.Bool(m.ta.a.cfg.General.KeepRemoved, true) {
+			m.noCopy = true
+		}
 		if m.ta.a.quitting {
 			m.logf("(quit: start again)")
 			m.checkMail()
@@ -127,7 +143,7 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	m.checkMail()
-	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter", m.undo, m.waited, m.undone, m.moved, m.filtered)
+	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter, %d with a dropped file attached", m.undo, m.waited, m.undone, m.moved, m.filtered, m.dropped)
 }
 
 // start makes a new App on the same demo store (stores are kept by
@@ -223,7 +239,11 @@ func (m *monkeyRun) event() {
 		s := monkeyUnicode[r.IntN(len(monkeyUnicode))]
 		msg = tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
 	case n < 86:
-		msg = tea.PasteMsg{Content: m.junk()}
+		if m.drop != "" && r.IntN(4) == 0 {
+			msg = tea.PasteMsg{Content: m.drop} // a file dropped on the window
+		} else {
+			msg = tea.PasteMsg{Content: m.junk()}
+		}
 	case n < 90:
 		w, h := 20+r.IntN(200), 6+r.IntN(80)
 		if r.IntN(5) == 0 {
@@ -551,8 +571,17 @@ func (m *monkeyRun) checkMail() {
 	}
 	now := m.storeIDs()
 	saved := removedIDs()
+	var chosen map[string]bool
+	if m.noCopy {
+		chosen = removedNoCopy()
+	}
 	for id := range m.ids {
 		if !now[id] && !saved[id] {
+			if chosen[id] {
+				m.logf("(%s was removed with keep_removed off: no copy, as the option says)", id)
+				delete(m.ids, id)
+				continue
+			}
 			logb, _ := os.ReadFile(filepath.Join(config.DataDir(), "removed", "removed.log"))
 			var files []string
 			filepath.WalkDir(config.DataDir(), func(p string, d os.DirEntry, err error) error {
@@ -565,6 +594,24 @@ func (m *monkeyRun) checkMail() {
 			m.fail("message %s is gone, and DataDir()/removed has no copy\nremoved.log:\n%s\nfiles: %q\nconfig:\n%s", id, logb, files, cfgb)
 		}
 	}
+}
+
+// removedNoCopy gives the Message-IDs that removed.log lists under a
+// removal with no copy. Only keep_removed = false makes such a removal.
+func removedNoCopy() map[string]bool {
+	ids := map[string]bool{}
+	logb, _ := os.ReadFile(filepath.Join(config.DataDir(), "removed", "removed.log"))
+	none := false
+	for _, l := range strings.Split(string(logb), "\n") {
+		if !strings.HasPrefix(l, "  ") {
+			none = strings.HasSuffix(l, ", copy: none")
+			continue
+		}
+		if i := strings.LastIndex(l, " | "); none && i >= 0 {
+			ids[l[i+3:]] = true
+		}
+	}
+	return ids
 }
 
 var _ = mail.FlagSeen

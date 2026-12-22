@@ -306,7 +306,7 @@ func (s *ComposeScreen) headerKey(a *App, k string, m tea.KeyPressMsg) tea.Cmd {
 	default:
 		if f.kind == hdrAttach {
 			if m.Text != "" {
-				a.Status("Use ^J to attach a file, ^K to remove the last one")
+				a.Status("Use ^J to attach a file (or drop it on the window), ^K to remove the last one")
 			}
 			return nil
 		}
@@ -387,10 +387,17 @@ func pathCompleter(p *Prompt) func(a *App, k string) (tea.Cmd, bool) {
 
 func (s *ComposeScreen) attachFile(a *App) tea.Cmd {
 	home, _ := os.UserHomeDir()
-	p := a.Input("File to attach: ", home+"/", func(a *App, v string) tea.Cmd {
+	initial := home + "/"
+	p := a.Input("File to attach: ", initial, func(a *App, v string) tea.Cmd {
 		path := config.Expand(strings.TrimSpace(v))
 		at, err := msg.LoadAttachment(path)
 		if err != nil {
+			// A file dropped on a terminal with no paste mode is
+			// typed here, in the terminal's quoting.
+			if files := typedDrop(v, initial); len(files) > 0 {
+				s.attachFiles(a, files)
+				return nil
+			}
 			a.Error("%v", err)
 			return nil
 		}
@@ -400,7 +407,17 @@ func (s *ComposeScreen) attachFile(a *App) tea.Cmd {
 	})
 	p.Extra = []Key{K("Tab", "Complete")}
 	p.OnKey = pathCompleter(p)
+	p.OnPaste = s.dropInPrompt
 	return nil
+}
+
+// pasteText puts pasted text where the cursor is.
+func (s *ComposeScreen) pasteText(text string) {
+	if s.inBody() {
+		s.body.Insert(text)
+	} else if f := s.cur(); f != nil && f.kind != hdrAttach {
+		f.edit.Insert(text)
+	}
 }
 
 // build turns the screen into a draft.
@@ -644,11 +661,7 @@ func (s *ComposeScreen) Update(a *App, m tea.Msg) tea.Cmd {
 		if a.top() != s {
 			return nil
 		}
-		if s.inBody() {
-			s.body.Insert(m.Content)
-		} else if f := s.cur(); f != nil && f.kind != hdrAttach {
-			f.edit.Insert(m.Content)
-		}
+		s.pasteText(m.Content)
 	case editDoneMsg:
 		if m.screen != s {
 			return nil

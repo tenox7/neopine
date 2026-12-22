@@ -182,7 +182,12 @@ func (a *App) composeNew(d *msg.Draft) tea.Cmd {
 		if k != "y" {
 			return a.Compose(d, nil)
 		}
-		return a.resumeInterrupted(list[0])
+		cmd := a.resumeInterrupted(list[0])
+		if s, ok := a.top().(*ComposeScreen); ok && len(d.Attachments) > 0 {
+			// The files that started this message go with the old one.
+			s.attach = append(s.attach, d.Attachments...)
+		}
+		return cmd
 	})
 	a.prompt.Default = "y"
 	return nil

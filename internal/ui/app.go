@@ -395,13 +395,22 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		a.dragMouse(m.Mouse(), true)
 		return nil
 	case tea.PasteMsg:
-		if a.prompt != nil && a.prompt.Input != nil {
-			before := a.prompt.Input.Value()
-			a.prompt.Input.Insert(m.Content)
-			a.prompt.changed(a, before)
+		if p := a.prompt; p != nil {
+			if p.OnPaste != nil {
+				if cmd, ok := p.OnPaste(a, m.Content); ok {
+					return cmd
+				}
+			}
+			if p.Input != nil {
+				before := p.Input.Value()
+				p.Input.Insert(m.Content)
+				p.changed(a, before)
+			}
+			// A paste while a question is up is for the question,
+			// never for the screen under it.
 			return nil
 		}
-		return a.top().Update(a, m)
+		return a.pasted(m)
 	case statusMsg:
 		if m.err {
 			a.Error("%s", m.text)

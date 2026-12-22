@@ -21,6 +21,9 @@ type Prompt struct {
 	OnKey func(a *App, k string) (tea.Cmd, bool)
 	// OnChange runs when the text of the input changed (a key, a paste).
 	OnChange func(a *App, v string)
+	// OnPaste gets a paste first; true: the prompt does nothing more
+	// with it (a dropped file).
+	OnPaste func(a *App, text string) (tea.Cmd, bool)
 	// Done gets the answer: the input text or the choice's key; ok=false
 	// when cancelled.
 	Done func(a *App, value string, ok bool) tea.Cmd

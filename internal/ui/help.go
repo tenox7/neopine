@@ -293,6 +293,11 @@ The header:  Tab or Return goes to the next field, the arrows move.
   ^R            rich headers: shows From and Bcc
   ^J            attach a file (Tab completes the path); in the Attchmnt
                 field ^K removes the last attachment
+  Drop a file   on the terminal window: NeoPine asks, then attaches it.
+                The terminal pastes the path of the file, so N at the
+                question puts that path into the text.  No question in
+                the Attchmnt field and after ^J.  On another screen a
+                dropped file starts a new message.
 
 The text is a small pico.  It wraps as you type at the fill column.
   ^A ^E    start, end of line        ^Y ^V    previous, next page

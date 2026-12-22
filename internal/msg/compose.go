@@ -27,7 +27,26 @@ type Attachment struct {
 
 // LoadAttachment reads a file from disk.
 func LoadAttachment(path string) (Attachment, error) {
-	data, err := os.ReadFile(path)
+	// Only a file: a pipe would wait for a writer, a device like
+	// /dev/zero never ends.
+	fi, err := os.Stat(path)
+	if err != nil {
+		return Attachment{}, err
+	}
+	if !fi.Mode().IsRegular() {
+		return Attachment{}, fmt.Errorf("%s is not a file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return Attachment{}, err
+	}
+	defer f.Close()
+	if fi, err = f.Stat(); err != nil {
+		return Attachment{}, err
+	} else if !fi.Mode().IsRegular() {
+		return Attachment{}, fmt.Errorf("%s is not a file", path)
+	}
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return Attachment{}, err
 	}
