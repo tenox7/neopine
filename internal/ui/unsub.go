@@ -21,8 +21,7 @@ import (
 // goes where. There are three ways, in this order:
 //
 //	one-click  a web request to the sender (RFC 8058), when the mail
-//	           offers it and the mail server of the user says that the
-//	           DKIM signature is valid;
+//	           offers it;
 //	mail       a mail from the user to the address of the list;
 //	browser    the page of the list in the browser.
 //
@@ -67,7 +66,15 @@ type unsubDoneMsg struct {
 func (st *unsubState) ways(a *App) []unsubWay {
 	u := st.info
 	var out []unsubWay
-	if u.OneClick && u.Signed && a.webimg != nil {
+	// No DKIM result is asked for. RFC 8058 tells the sender to sign such
+	// a mail, but many mail servers do not write their result where a
+	// mail program can trust it, and the way that is left then is worse:
+	// the address answers a POST only (a browser gets an error or a file),
+	// and the browser sends the cookies of the user. This request has no
+	// cookie and follows no redirect, and the user saw the host and said
+	// yes. A signature would not say more about the host: any sender can
+	// sign its own mail.
+	if u.OneClick && a.webimg != nil {
 		out = append(out, unsubOneClick)
 	}
 	if ac := st.acct; u.Mail != nil && ac != nil && ac.Sender != nil && ac.Cfg.Email != "" {

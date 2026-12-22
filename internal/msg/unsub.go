@@ -22,10 +22,6 @@ type Unsubscribe struct {
 	// OneClick: the mail offers the one-click request for Web: a POST
 	// with the body "List-Unsubscribe=One-Click". Web is https then.
 	OneClick bool
-	// Signed: the mail server of the user wrote that the DKIM signature
-	// of the message is valid (Authentication-Results). RFC 8058: no
-	// one-click without it.
-	Signed bool
 }
 
 // UnsubMail is the mail a mailto: address of List-Unsubscribe asks for.
@@ -84,7 +80,6 @@ func (p *Parsed) Unsubscribe() *Unsubscribe {
 	}
 	post := strings.ToLower(strings.TrimSpace(p.Header.Get("List-Unsubscribe-Post")))
 	u.OneClick = post == oneClickValue && hasPrefixFold(u.Web, "https://")
-	u.Signed = dkimPass(p.Header.Get("Authentication-Results"))
 	return u
 }
 
@@ -208,30 +203,4 @@ func cutRunes(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n])
-}
-
-// dkimPass tells if an Authentication-Results header (RFC 8601) says
-// that a DKIM signature of the message is valid. The header is the first
-// one of the message: the last mail server on the way, the one of the
-// user, puts its own at the top.
-func dkimPass(v string) bool {
-	if len(v) > maxUnsubHeader {
-		v = v[:maxUnsubHeader]
-	}
-	for _, part := range strings.Split(strings.ToLower(v), ";") {
-		part = strings.TrimSpace(part)
-		rest, ok := strings.CutPrefix(part, "dkim")
-		if !ok {
-			continue
-		}
-		rest, ok = strings.CutPrefix(strings.TrimSpace(rest), "=")
-		if !ok {
-			continue
-		}
-		rest = strings.TrimSpace(rest)
-		if rest == "pass" || strings.HasPrefix(rest, "pass ") || strings.HasPrefix(rest, "pass\t") || strings.HasPrefix(rest, "pass(") {
-			return true
-		}
-	}
-	return false
 }

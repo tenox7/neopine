@@ -16,7 +16,6 @@ func unsubOf(t *testing.T, headers string) *Unsubscribe {
 
 // TestUnsubscribe: the mailing list headers of a message.
 func TestUnsubscribe(t *testing.T) {
-	const pass = "Authentication-Results: mx.example.net; spf=pass smtp.mailfrom=example.org; dkim=pass header.d=example.org; dmarc=pass\r\n"
 	tests := []struct {
 		name    string
 		headers string
@@ -32,15 +31,15 @@ func TestUnsubscribe(t *testing.T) {
 		{"a plus sign stays a plus sign",
 			"List-Unsubscribe: <mailto:leave+abc123@example.org?subject=un+sub>\r\n",
 			&Unsubscribe{Mail: &UnsubMail{To: []string{"leave+abc123@example.org"}, Subject: "un+sub"}}},
-		{"both, the mail is not signed",
+		{"both, and no Authentication-Results header: one-click needs none",
 			"List-Unsubscribe: <mailto:leave@example.org>, <https://example.org/u?id=abc>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
 			&Unsubscribe{Mail: &UnsubMail{To: []string{"leave@example.org"}}, Web: "https://example.org/u?id=abc", OneClick: true}},
-		{"one-click, signed",
-			pass + "List-Unsubscribe: <https://example.org/u?id=abc>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
-			&Unsubscribe{Web: "https://example.org/u?id=abc", OneClick: true, Signed: true}},
+		{"one-click",
+			"List-Unsubscribe: <https://example.org/u?id=abc>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+			&Unsubscribe{Web: "https://example.org/u?id=abc", OneClick: true}},
 		{"https with no List-Unsubscribe-Post",
-			pass + "List-Unsubscribe: <https://example.org/u?id=abc>\r\n",
-			&Unsubscribe{Web: "https://example.org/u?id=abc", Signed: true}},
+			"List-Unsubscribe: <https://example.org/u?id=abc>\r\n",
+			&Unsubscribe{Web: "https://example.org/u?id=abc"}},
 		{"List-Unsubscribe-Post with another value",
 			"List-Unsubscribe: <https://example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=Yes&x=1\r\n",
 			&Unsubscribe{Web: "https://example.org/u"}},
@@ -79,18 +78,9 @@ func TestUnsubscribe(t *testing.T) {
 		{"a bad mailto: does not hide the web address",
 			"List-Unsubscribe: <mailto:nobody>, <https://example.org/u>\r\n",
 			&Unsubscribe{Web: "https://example.org/u"}},
-		{"dkim=fail",
+		{"a DKIM result of the mail server changes nothing",
 			"Authentication-Results: mx.example.net; dkim=fail header.d=example.org\r\nList-Unsubscribe: <https://example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
 			&Unsubscribe{Web: "https://example.org/u", OneClick: true}},
-		{"only the first Authentication-Results counts",
-			"Authentication-Results: mx.example.net; dkim=none\r\nAuthentication-Results: other.example; dkim=pass\r\nList-Unsubscribe: <https://example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
-			&Unsubscribe{Web: "https://example.org/u", OneClick: true}},
-		{"dkim=pass with a comment, as Exchange writes it",
-			"Authentication-Results: spf=pass (sender IP is 192.0.2.1) smtp.mailfrom=example.org; dkim=pass (signature was verified) header.d=example.org;dmarc=pass action=none\r\nList-Unsubscribe: <https://example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
-			&Unsubscribe{Web: "https://example.org/u", OneClick: true, Signed: true}},
-		{"dkim=passed is not pass",
-			"Authentication-Results: mx.example.net; dkim=passed; x-dkim=pass\r\nList-Unsubscribe: <https://example.org/u>\r\n",
-			&Unsubscribe{Web: "https://example.org/u"}},
 	}
 	for _, c := range tests {
 		t.Run(c.name, func(t *testing.T) {
@@ -109,7 +99,7 @@ func showUnsub(u *Unsubscribe) string {
 	if u.Mail != nil {
 		m = strings.Join(u.Mail.To, ",") + " subject " + strings.TrimSpace(u.Mail.Subject) + " body " + u.Mail.Body
 	}
-	return m + " | web " + u.Web + " | one-click " + map[bool]string{true: "yes", false: "no"}[u.OneClick] + " | signed " + map[bool]string{true: "yes", false: "no"}[u.Signed]
+	return m + " | web " + u.Web + " | one-click " + map[bool]string{true: "yes", false: "no"}[u.OneClick]
 }
 
 // TestUnsubscribeLimits: a very long header does not make long values.
@@ -141,11 +131,11 @@ func TestUnsubscribeLimits(t *testing.T) {
 // send: plain ASCII addresses, a subject of one line, no control
 // characters.
 func FuzzUnsubscribe(f *testing.F) {
-	f.Add("<mailto:leave@example.org?subject=unsubscribe>, <https://example.org/u?id=abc>", "List-Unsubscribe=One-Click", "mx; dkim=pass")
-	f.Add("(c) <mailto:a@b.example,c@d.example?body=x%0Ay&subject=%E2%80%AE>", "", "dkim = pass (ok)")
-	f.Add("https://example.org/u", "list-unsubscribe=one-click", "")
-	f.Add("<mailto:%0D%0A@x>,<https://a@b/>,<HTTPS://EXAMPLE.ORG/%00>", "x", ";;dkim=;dkim")
-	f.Fuzz(func(t *testing.T, list, post, auth string) {
+	f.Add("<mailto:leave@example.org?subject=unsubscribe>, <https://example.org/u?id=abc>", "List-Unsubscribe=One-Click")
+	f.Add("(c) <mailto:a@b.example,c@d.example?body=x%0Ay&subject=%E2%80%AE>", "")
+	f.Add("https://example.org/u", "list-unsubscribe=one-click")
+	f.Add("<mailto:%0D%0A@x>,<https://a@b/>,<HTTPS://EXAMPLE.ORG/%00>", "x")
+	f.Fuzz(func(t *testing.T, list, post string) {
 		hdr := func(name, v string) string {
 			v = strings.NewReplacer("\r", " ", "\n", " ").Replace(v)
 			if strings.TrimSpace(v) == "" {
@@ -153,7 +143,7 @@ func FuzzUnsubscribe(f *testing.F) {
 			}
 			return name + ": " + v + "\r\n"
 		}
-		raw := "From: a@example.org\r\n" + hdr("Authentication-Results", auth) + hdr("List-Unsubscribe", list) + hdr("List-Unsubscribe-Post", post) + "\r\nText\r\n"
+		raw := "From: a@example.org\r\n" + hdr("List-Unsubscribe", list) + hdr("List-Unsubscribe-Post", post) + "\r\nText\r\n"
 		p, _ := Parse([]byte(raw), Options{})
 		u := p.Unsubscribe()
 		if u == nil {

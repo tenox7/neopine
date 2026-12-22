@@ -43,7 +43,6 @@ func (r *recSender) Send(_ context.Context, from string, rcpts []string, raw []b
 const (
 	unsubNoteZ    = "[ Mailing list: Z unsubscribes ]"
 	unsubNoteSent = "[ Mailing list: unsubscribe request sent ]"
-	dkimPassLine  = "Authentication-Results: mx.neopine.example; dkim=pass header.d=example.org\r\n"
 )
 
 // unsubViewer opens a message with the given header lines more in the
@@ -277,19 +276,19 @@ func (us *unsubServer) got() []string {
 	return append([]string(nil), us.posts...)
 }
 
-// TestUnsubscribeOneClick: a mail that offers the one-click request, and
-// that the mail server found signed: Z asks, then sends the request.
+// TestUnsubscribeOneClick: a mail that offers the one-click request: Z
+// asks, then sends the request.
 func TestUnsubscribeOneClick(t *testing.T) {
 	// The address of the server is not known before the message is
 	// made: the message names a fixed one, and the test changes it.
-	ta, v, rec := unsubViewer(t, "INBOX", dkimPassLine+
+	ta, v, rec := unsubViewer(t, "INBOX",
 		"List-Unsubscribe: <mailto:leave@example.org>, <https://lists.example.org/u/abc123?x=1>\r\n"+
-		"List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
+			"List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
 	a := ta.a
 	us := newUnsubServer(t, ta)
 	su, _ := url.Parse(us.URL)
 	st, _ := v.unsubOf(a)
-	if st == nil || !st.info.OneClick || !st.info.Signed || st.info.Web != "https://lists.example.org/u/abc123?x=1" {
+	if st == nil || !st.info.OneClick || st.info.Web != "https://lists.example.org/u/abc123?x=1" {
 		t.Fatalf("the message: %+v", st)
 	}
 	ta.key("z")
@@ -338,9 +337,9 @@ func TestUnsubscribeOneClick(t *testing.T) {
 // TestUnsubscribeFallback: the one-click request fails: the next Z takes
 // the mail, and when that fails too, the page in the browser.
 func TestUnsubscribeFallback(t *testing.T) {
-	ta, v, rec := unsubViewer(t, "INBOX", dkimPassLine+
+	ta, v, rec := unsubViewer(t, "INBOX",
 		"List-Unsubscribe: <mailto:leave@example.org>, <https://lists.example.org/u>\r\n"+
-		"List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
+			"List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
 	a := ta.a
 	us := newUnsubServer(t, ta)
 	us.status = http.StatusInternalServerError
@@ -387,25 +386,65 @@ func TestUnsubscribeFallback(t *testing.T) {
 	}
 }
 
-// TestUnsubscribeNotSigned: without a DKIM result of the mail server
-// NeoPine sends no one-click request (RFC 8058): it takes the mail, or
-// the browser.
-func TestUnsubscribeNotSigned(t *testing.T) {
-	for name, c := range map[string]struct{ headers, ask string }{
-		"mail": {"List-Unsubscribe: <https://lists.example.org/u>, <mailto:leave@example.org>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
-			"A mail goes from you@neopine.example to leave@example.org"},
-		"browser": {"List-Unsubscribe: <https://lists.example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
-			"The browser opens a page of lists.example.org"},
-		"dkim=fail": {"Authentication-Results: mx.neopine.example; dkim=fail\r\nList-Unsubscribe: <https://lists.example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
-			"The browser opens a page of lists.example.org"},
+// TestUnsubscribeNoDKIM: the one-click request does not wait for a DKIM
+// result of the mail server. Many servers write none where NeoPine can
+// trust it, and the address of such a mail answers a POST only: in the
+// browser it gives an error. So the mail offers it, the user says yes,
+// and it goes, also before the mail of the list.
+func TestUnsubscribeNoDKIM(t *testing.T) {
+	const post = "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"
+	for name, headers := range map[string]string{
+		"no result":      "List-Unsubscribe: <https://lists.example.org/u>\r\n" + post,
+		"with a mailto":  "List-Unsubscribe: <https://lists.example.org/u>, <mailto:leave@example.org>\r\n" + post,
+		"dkim=fail":      "Authentication-Results: mx.neopine.example; dkim=fail\r\nList-Unsubscribe: <https://lists.example.org/u>\r\n" + post,
+		"a later result": "Authentication-Results: bimi.neopine.example; bimi=skipped\r\nAuthentication-Results: dkim.neopine.example; dkim=pass\r\nList-Unsubscribe: <https://lists.example.org/u>\r\n" + post,
 	} {
 		t.Run(name, func(t *testing.T) {
-			ta, v, _ := unsubViewer(t, "INBOX", c.headers)
+			ta, v, rec := unsubViewer(t, "INBOX", headers)
 			a := ta.a
 			us := newUnsubServer(t, ta)
 			if note, _ := unsubLine(ta, v); note != unsubNoteZ {
 				t.Fatalf("the line: %q", note)
 			}
+			ta.key("z")
+			if a.prompt == nil || !strings.Contains(a.prompt.Label, "A web request goes to lists.example.org") {
+				t.Fatalf("the question: %+v", a.prompt)
+			}
+			ta.key("n")
+			list := strings.Replace(v.c.parsed.Header.Get("List-Unsubscribe"), "https://lists.example.org", us.URL, 1)
+			v.c.parsed.Header.Set("List-Unsubscribe", list)
+			ta.key("z")
+			ta.key("y")
+			if got := us.got(); len(got) != 1 || got[0] != "POST /u List-Unsubscribe=One-Click" {
+				t.Fatalf("the requests: %q", got)
+			}
+			if rec.n != 0 || len(ta.opens()) != 0 {
+				t.Errorf("%d mails were sent, the browser was asked for %q", rec.n, ta.opens())
+			}
+			if note, _ := unsubLine(ta, v); note != unsubNoteSent {
+				t.Errorf("the line: %q", note)
+			}
+		})
+	}
+}
+
+// TestUnsubscribeNoOneClick: a mail that does not offer the one-click
+// request never gets one: its web address is a page for a person.
+func TestUnsubscribeNoOneClick(t *testing.T) {
+	for name, c := range map[string]struct{ headers, ask string }{
+		"no List-Unsubscribe-Post": {"List-Unsubscribe: <https://lists.example.org/u>\r\n",
+			"The browser opens a page of lists.example.org"},
+		"another value": {"List-Unsubscribe: <https://lists.example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=Yes\r\n",
+			"The browser opens a page of lists.example.org"},
+		"http": {"List-Unsubscribe: <http://lists.example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+			"The browser opens a page of lists.example.org"},
+		"a mailto first": {"List-Unsubscribe: <https://lists.example.org/u>, <mailto:leave@example.org>\r\n",
+			"A mail goes from you@neopine.example to leave@example.org"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ta, _, _ := unsubViewer(t, "INBOX", c.headers)
+			a := ta.a
+			us := newUnsubServer(t, ta)
 			ta.key("z")
 			if a.prompt == nil || !strings.Contains(a.prompt.Label, c.ask) {
 				t.Fatalf("the question: %+v", a.prompt)
@@ -418,10 +457,10 @@ func TestUnsubscribeNotSigned(t *testing.T) {
 	}
 }
 
-// TestUnsubscribeNoWeb: with no web client (as in the tests) a signed
+// TestUnsubscribeNoWeb: with no web client (as in the tests) a
 // one-click mail still has a way.
 func TestUnsubscribeNoWeb(t *testing.T) {
-	ta, _, _ := unsubViewer(t, "INBOX", dkimPassLine+
+	ta, _, _ := unsubViewer(t, "INBOX",
 		"List-Unsubscribe: <https://lists.example.org/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
 	a := ta.a
 	ta.key("z")
