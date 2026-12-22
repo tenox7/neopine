@@ -66,6 +66,7 @@ type box struct {
 
 var _ mail.Store = (*Store)(nil)
 var _ mail.Watcher = (*Store)(nil)
+var _ mail.FolderSizer = (*Store)(nil)
 
 // New makes the store of a local account.
 func New(acct *config.Account, env backend.Env) (mail.Store, error) {
@@ -399,6 +400,61 @@ func (s *Store) Folders(context.Context) ([]mail.Folder, error) {
 	}
 	walk(s.root, "", 0, nil)
 	return out, nil
+}
+
+// QuickSize: the size of a folder is the size of its files.
+func (s *Store) QuickSize() bool { return true }
+
+// FolderSize returns the bytes a folder has on the disk: its file, or the
+// files of its directory. The folders inside a folder do not count.
+func (s *Store) FolderSize(_ context.Context, name string) (int64, error) {
+	p, err := s.path(name)
+	if err != nil {
+		return 0, err
+	}
+	fi, err := os.Stat(p)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && isInbox(name):
+		return 0, nil // no mail yet: the spool file comes with the first mail
+	case errors.Is(err, fs.ErrNotExist):
+		return 0, fmt.Errorf("%s: %w", name, mail.ErrNoFolder)
+	case err != nil:
+		return 0, err
+	case fi.Mode().IsRegular():
+		return fi.Size(), nil
+	case !fi.IsDir():
+		return 0, errNotMailbox
+	}
+	f, err := Detect(p)
+	if err != nil {
+		return 0, err
+	}
+	if f == nil {
+		return 0, nil // it holds only folders
+	}
+	n := filesSize(p)
+	ents, _ := os.ReadDir(p)
+	for _, e := range ents {
+		if e.IsDir() && skipChild(f, e.Name()) {
+			n += filesSize(filepath.Join(p, e.Name()))
+		}
+	}
+	return n, nil
+}
+
+// filesSize adds up the files of one directory, not of those inside it.
+func filesSize(dir string) int64 {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var n int64
+	for _, e := range ents {
+		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() {
+			n += fi.Size()
+		}
+	}
+	return n
 }
 
 // Status counts the messages of a folder.

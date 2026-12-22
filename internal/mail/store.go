@@ -70,6 +70,18 @@ type ExpungeChecker interface {
 	ExpungeAllOnly(ctx context.Context) (bool, error)
 }
 
+// FolderSizer is an optional Store interface: the size of a folder, the
+// bytes of all its messages (for mail in files: the bytes on the disk).
+type FolderSizer interface {
+	// QuickSize tells how FolderSize gets the number. True: the store
+	// has it at hand (a file on the disk, STATUS=SIZE), so it can be
+	// asked for every folder on the screen. False: the store must ask
+	// for the size of every message, which takes long in a large folder.
+	QuickSize() bool
+	// FolderSize returns the size of a folder in bytes.
+	FolderSize(ctx context.Context, folder string) (int64, error)
+}
+
 // Sender is a mail transport: SMTP, sendmail, or the demo loopback.
 type Sender interface {
 	Send(ctx context.Context, from string, rcpts []string, raw []byte) error

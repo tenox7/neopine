@@ -215,3 +215,25 @@ func TestLimits(t *testing.T) {
 		t.Fatalf("search: %v %v", got, err)
 	}
 }
+
+// TestFolderSize: the size is the sum of the files, and of an attached
+// message its bytes. A file that is gone has none.
+func TestFolderSize(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	a, b := write(t, dir, "one.eml", one), write(t, dir, "two.eml", two)
+	s := Files([]string{a, b, filepath.Join(dir, "gone.eml")})
+	var fs mail.FolderSizer = s
+	if !fs.QuickSize() {
+		t.Fatal("no quick sizes")
+	}
+	if n, err := fs.FolderSize(ctx, "INBOX"); err != nil || n != int64(len(one)+len(two)) {
+		t.Fatalf("files: %d %v, want %d", n, err, len(one)+len(two))
+	}
+	if _, err := fs.FolderSize(ctx, "Other"); err == nil {
+		t.Fatal("a folder that is not there has a size")
+	}
+	if n, err := Of([]byte(one)).FolderSize(ctx, "INBOX"); err != nil || n != int64(len(one)) {
+		t.Fatalf("an attached message: %d %v, want %d", n, err, len(one))
+	}
+}

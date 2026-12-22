@@ -14,10 +14,14 @@ import (
 )
 
 type folderRow struct {
-	acct   *Account
+	acct   *Account // nil: the two rows for all accounts together
 	folder mail.Folder
 	header bool
+	total  bool // the sums of the account's folders (sizes.go)
 }
+
+// isFolder: the row is a folder, not a title or a line of sums.
+func (r folderRow) isFolder() bool { return !r.header && !r.total }
 
 // FolderList is Pine's FOLDER LIST, with one collection per account.
 type FolderList struct {
@@ -28,7 +32,8 @@ type FolderList struct {
 	h      int
 	only   *Account // picker: one account only
 	pick   func(a *App, name string) tea.Cmd
-	asked  map[string]bool // STATUS requested
+	asked  map[string]bool  // STATUS requested
+	asking map[*Account]int // of them: no answer yet
 	counts map[string]mail.Folder
 
 	// The folder pane of the index (panes.go).
@@ -39,7 +44,7 @@ type FolderList struct {
 }
 
 func newFolderList(_ bool) *FolderList {
-	return &FolderList{asked: map[string]bool{}, counts: map[string]mail.Folder{}, sel: -1}
+	return &FolderList{asked: map[string]bool{}, asking: map[*Account]int{}, counts: map[string]mail.Folder{}, sel: -1}
 }
 
 // newFolderPicker lists one account's folders and hands the choice back.
@@ -66,7 +71,7 @@ func (s *FolderList) Keys(a *App) []Key {
 		K("?", "Help"), K("<", "Main Menu"), K(">", "[ViewFldr]"), K("P", "PrevFldr"),
 		K("N", "NextFldr"), K("-", "PrevPage"), K("Spc", "NextPage"), K("A", "Add"),
 		K("D", "Delete"), K("R", "Rename"), K("W", "WhereIs"),
-		K("^R", "Refresh"), K("I", "Index"), K("C", "Compose"), K("Q", "Quit"),
+		K("^R", "Refresh"), K("Z", "Sizes"), K("I", "Index"), K("C", "Compose"), K("Q", "Quit"),
 	}
 }
 
@@ -87,10 +92,11 @@ func (s *FolderList) rebuild(a *App) {
 			s.rows = append(s.rows, folderRow{acct: ac, folder: f})
 		}
 	}
+	s.addTotals()
 	// Keep the selection, else start on the open folder.
 	s.sel = -1
 	for i, r := range s.rows {
-		if r.header {
+		if !r.isFolder() {
 			continue
 		}
 		if cur.acct != nil && r.acct == cur.acct && r.folder.Name == cur.folder.Name {
@@ -110,7 +116,7 @@ func (s *FolderList) rebuild(a *App) {
 // next finds the next selectable row from i in direction d.
 func (s *FolderList) next(i, d int) int {
 	for ; i >= 0 && i < len(s.rows); i += d {
-		if !s.rows[i].header {
+		if s.rows[i].isFolder() {
 			return i
 		}
 	}
@@ -124,7 +130,7 @@ func (s *FolderList) move(d int) {
 }
 
 func (s *FolderList) current() *folderRow {
-	if s.sel < 0 || s.sel >= len(s.rows) || s.rows[s.sel].header {
+	if s.sel < 0 || s.sel >= len(s.rows) || !s.rows[s.sel].isFolder() {
 		return nil
 	}
 	return &s.rows[s.sel]
@@ -162,7 +168,7 @@ func (s *FolderList) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bo
 			v = strings.ToLower(strings.TrimSpace(v))
 			for k := 1; k <= len(s.rows); k++ {
 				i := (s.sel + k) % len(s.rows)
-				if !s.rows[i].header && strings.Contains(strings.ToLower(s.rows[i].folder.Name), v) {
+				if s.rows[i].isFolder() && strings.Contains(strings.ToLower(s.rows[i].folder.Name), v) {
 					s.sel = i
 					return nil
 				}
@@ -185,10 +191,16 @@ func (s *FolderList) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bo
 			return nil, false
 		}
 		return s.rename(a), true
+	case "z":
+		if s.pick != nil {
+			return nil, false
+		}
+		return a.countSizes(), true
 	case "ctrl+r":
 		s.asked = map[string]bool{}
 		var cmds []tea.Cmd
 		for _, ac := range a.accounts {
+			ac.staleSizes()
 			if ac.Connected {
 				cmds = append(cmds, a.foldersCmd(ac))
 			}
@@ -293,6 +305,9 @@ func (s *FolderList) Update(a *App, m tea.Msg) tea.Cmd {
 		}
 		s.rebuild(a)
 	case folderStatusMsg:
+		if m.from == s {
+			s.asking[m.acct]--
+		}
 		if m.err == nil {
 			s.counts[key(m.acct, m.f.Name)] = m.f
 		}
@@ -301,6 +316,7 @@ func (s *FolderList) Update(a *App, m tea.Msg) tea.Cmd {
 }
 
 type folderStatusMsg struct {
+	from *FolderList // the list that asked
 	acct *Account
 	f    mail.Folder
 	err  error
@@ -312,14 +328,20 @@ func (s *FolderList) scroll() {
 	if s.sel < 0 || s.sel >= len(s.rows) {
 		return
 	}
+	// The rows of sums under the selected folder show with it: at the
+	// end of the list no key would bring them onto the screen.
+	end := s.sel
+	for end+1 < len(s.rows) && (s.rows[end+1].total || s.rows[end+1].acct == nil) {
+		end++
+	}
 	if s.sel < s.top {
 		s.top = s.sel
 	}
-	if s.sel >= s.top+s.h {
-		s.top = s.sel - s.h + 1
+	if end >= s.top+s.h {
+		s.top = min(s.sel, end-s.h+1)
 	}
 	// Show the collection header of the first folder when near the top.
-	if s.top > 0 && s.rows[s.top-1].header && s.sel < s.top+s.h-1 {
+	if s.top > 0 && s.rows[s.top-1].header && end < s.top+s.h-1 {
 		s.top--
 	}
 }
@@ -337,22 +359,42 @@ func (s *FolderList) Fetch(a *App) tea.Cmd {
 	var cmds []tea.Cmd
 	for i := s.top; i < min(len(s.rows), s.top+s.h); i++ {
 		r := s.rows[i]
-		k := key(r.acct, r.folder.Name)
-		if r.header || r.folder.NoSelect || r.folder.Messages >= 0 || s.asked[k] || !r.acct.Connected {
+		if !r.isFolder() || r.folder.NoSelect || r.folder.Messages >= 0 || !r.acct.Connected {
 			continue
 		}
-		s.asked[k] = true
-		s.askedAt = time.Now()
-		ac, name := r.acct, r.folder.Name
-		cmds = append(cmds, func() tea.Msg {
-			ctx, cancel := ctxT()
-			defer cancel()
-			f, err := ac.Store.Status(ctx, name)
-			f.Name = name
-			return folderStatusMsg{acct: ac, f: f, err: err}
-		})
+		if !s.asked[key(r.acct, r.folder.Name)] {
+			cmds = append(cmds, s.statusCmd(r.acct, r.folder.Name))
+		}
 	}
+	// The totals count the folders that are not on the screen too. They
+	// are asked for one at a time, so no command of the user waits long.
+	for _, ac := range a.accounts {
+		if s.pane || s.pick != nil || !ac.Connected || s.asking[ac] > 0 {
+			continue
+		}
+		for _, f := range ac.Folders {
+			if !f.NoSelect && f.Messages < 0 && !s.asked[key(ac, f.Name)] {
+				cmds = append(cmds, s.statusCmd(ac, f.Name))
+				break
+			}
+		}
+	}
+	cmds = append(cmds, s.sizeCmds(a)...)
 	return tea.Batch(cmds...)
+}
+
+// statusCmd asks the store for the counts of one folder.
+func (s *FolderList) statusCmd(ac *Account, name string) tea.Cmd {
+	s.asked[key(ac, name)] = true
+	s.asking[ac]++
+	s.askedAt = time.Now()
+	return func() tea.Msg {
+		ctx, cancel := ctxT()
+		defer cancel()
+		f, err := ac.Store.Status(ctx, name)
+		f.Name = name
+		return folderStatusMsg{from: s, acct: ac, f: f, err: err}
+	}
 }
 
 func (s *FolderList) Mouse(a *App, ev MouseEvent) tea.Cmd {
@@ -363,7 +405,7 @@ func (s *FolderList) Mouse(a *App, ev MouseEvent) tea.Cmd {
 		s.move(1)
 	case MouseClick, MouseDouble:
 		i := s.top + ev.Y - 1
-		if i >= 0 && i < len(s.rows) && !s.rows[i].header {
+		if i >= 0 && i < len(s.rows) && s.rows[i].isFolder() {
 			if s.sel == i || ev.Kind == MouseDouble {
 				s.sel = i
 				return s.choose(a)
@@ -381,6 +423,8 @@ func (s *FolderList) View(a *App, w, h int) []string {
 		s.rebuild(a)
 	}
 	s.scroll()
+	sizes := s.showSizes(a, w)
+	totals := map[*Account]folderTotal{}
 	out := []string{""}
 	if len(s.rows) == 0 {
 		return append(out, centered("[No accounts are configured. Use S A in the main menu.]", w))
@@ -388,28 +432,29 @@ func (s *FolderList) View(a *App, w, h int) []string {
 	for i := s.top; i < min(len(s.rows), s.top+s.h); i++ {
 		r := s.rows[i]
 		if r.header {
-			state := ""
-			switch {
-			case r.acct.Connecting:
-				state = "  connecting..."
-			case r.acct.Err != nil:
-				state = "  " + r.acct.Err.Error()
-			case len(r.acct.Folders) == 0 && r.acct.Connected:
-				state = "  (loading)"
+			text := "All accounts"
+			if r.acct != nil {
+				state := ""
+				switch {
+				case r.acct.Connecting:
+					state = "  connecting..."
+				case r.acct.Err != nil:
+					state = "  " + r.acct.Err.Error()
+				case len(r.acct.Folders) == 0 && r.acct.Connected:
+					state = "  (loading)"
+				}
+				text = fmt.Sprintf("Folder-collection <%s>  (%s)%s", r.acct.Name(), r.acct.where(), state)
 			}
-			title := " " + msg.Truncate(th.T(fmt.Sprintf("Folder-collection <%s>  (%s)%s", r.acct.Name(), r.acct.where(), state)), w-10, th.Icons.More) + " "
+			title := " " + msg.Truncate(th.T(text), w-10, th.Icons.More) + " "
 			side := max(2, (w-msg.Width(title))/2)
 			out = append(out, th.Rule.Render(strings.Repeat(th.Border.Top, side))+th.Section.Render(title)+th.Rule.Render(strings.Repeat(th.Border.Top, max(0, w-side-msg.Width(title)))))
 			continue
 		}
-		f := r.folder
-		if c, ok := s.counts[key(r.acct, f.Name)]; ok {
-			f.Messages, f.Unseen = c.Messages, c.Unseen
+		if r.total {
+			out = append(out, s.totalLine(a, s.totalOf(a, r.acct, totals), sizes, w))
+			continue
 		}
-		if of := a.folder; of != nil && of.acct == r.acct && of.name == f.Name {
-			f.Messages = of.Count()
-			f.Unseen, _ = of.Counts()
-		}
+		f := s.withCounts(a, r.acct, r.folder)
 		indent := strings.Repeat("  ", f.Depth())
 		icon := th.FolderIcon(f)
 		if icon != "" {
@@ -421,19 +466,18 @@ func (s *FolderList) View(a *App, w, h int) []string {
 		}
 		counts := ""
 		if f.Messages >= 0 {
-			counts = fmt.Sprintf("%d", f.Messages)
-			if f.Unseen > 0 {
-				counts = fmt.Sprintf("%d new / %d", f.Unseen, f.Messages)
-			}
+			counts = countsText(f.Messages, f.Unseen)
 		}
 		open := a.folder != nil && a.folder.acct == r.acct && a.folder.name == f.Name
 		left := "    " + indent + icon + th.T(name)
 		if open {
 			left += " " + th.Icons.Bullet
 		}
-		left = msg.Truncate(left, w-len(counts)-2, th.Icons.More)
-		pad := w - msg.Width(left) - msg.Width(counts) - 2
-		line := left + strings.Repeat(" ", max(1, pad)) + counts + "  "
+		size := ""
+		if sizes {
+			size = s.sizeOf(a, r)
+		}
+		line := s.rowLine(a, left, counts, size, sizes, w)
 		switch {
 		case i == s.sel:
 			out = append(out, th.Selected.Render(msg.Pad(line, w)))
@@ -444,6 +488,39 @@ func (s *FolderList) View(a *App, w, h int) []string {
 		}
 	}
 	return out
+}
+
+// withCounts gives the folder with the newest counts the list has.
+func (s *FolderList) withCounts(a *App, ac *Account, f mail.Folder) mail.Folder {
+	if c, ok := s.counts[key(ac, f.Name)]; ok {
+		f.Messages, f.Unseen = c.Messages, c.Unseen
+	}
+	if of := a.folder; of != nil && of.acct == ac && of.name == f.Name {
+		f.Messages = of.Count()
+		f.Unseen, _ = of.Counts()
+	}
+	return f
+}
+
+// countsText: "42", or "3 new / 42".
+func countsText(messages, unseen int) string {
+	if unseen > 0 {
+		return fmt.Sprintf("%d new / %d", unseen, messages)
+	}
+	return fmt.Sprintf("%d", messages)
+}
+
+// rowLine is one line of the list: the name at the left; at the right
+// the counts and, when the list has that column, the size.
+func (s *FolderList) rowLine(a *App, left, counts, size string, sizes bool, w int) string {
+	right := counts
+	if sizes {
+		// A column of its own, so the counts stay in a column too.
+		right = fmt.Sprintf("%s  %*s", counts, sizeCols, size)
+	}
+	left = msg.Truncate(left, w-len(right)-2, a.th.Icons.More)
+	pad := w - msg.Width(left) - msg.Width(right) - 2
+	return left + strings.Repeat(" ", max(1, pad)) + right + "  "
 }
 
 func (s *FolderList) Help() string { return helpFolders }

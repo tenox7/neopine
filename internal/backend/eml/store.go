@@ -104,6 +104,24 @@ func (s *Store) Folders(context.Context) ([]mail.Folder, error) {
 	return []mail.Folder{s.folder()}, nil
 }
 
+// QuickSize: the size of a message is the size of its file.
+func (s *Store) QuickSize() bool { return true }
+
+// FolderSize returns the bytes of the messages.
+func (s *Store) FolderSize(_ context.Context, name string) (int64, error) {
+	if !isInbox(name) {
+		return 0, noFolder(name)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, it := range s.items {
+		it.stat()
+		n += it.size
+	}
+	return n, nil
+}
+
 // Status counts the messages.
 func (s *Store) Status(_ context.Context, name string) (mail.Folder, error) {
 	if !isInbox(name) {

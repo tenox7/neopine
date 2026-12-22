@@ -45,6 +45,10 @@ type Account struct {
 	watches map[string]context.CancelFunc // folder -> running IDLE
 	counts  map[string]int                // last UIDNEXT (or count) of watched folders
 
+	// The sizes of the folders, as far as they are known (sizes.go).
+	sizes     map[string]folderSize
+	sizeAsked map[string]bool // the folder list asked, the answer is on its way
+
 	// Messages that are not in a mailbox (eml.go).
 	// parent: this is the account of a message that is attached to a
 	// message of parent. It is in no list of accounts.
@@ -479,6 +483,7 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 		}
 		ac := m.acct
 		ac.Folders = m.folders
+		ac.pruneSizes()
 		missing := rolesMissing(ac)
 		if ac.mustCheckRoles || !ac.rolesAsked && (needsRoles(ac.Cfg) || missing != "") {
 			if _, open := a.top().(*RolesScreen); !open {

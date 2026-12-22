@@ -377,7 +377,7 @@ func (a *App) wanted() (*Account, string) {
 // find gives the row of a folder; -1 = it is not in the list.
 func (s *FolderList) find(ac *Account, name string) int {
 	for i, r := range s.rows {
-		if !r.header && r.acct == ac && r.folder.Name == name {
+		if r.isFolder() && r.acct == ac && r.folder.Name == name {
 			return i
 		}
 	}
@@ -588,7 +588,7 @@ func (s *IndexScreen) stepFolder(a *App, d int) tea.Cmd {
 		i = 0
 	}
 	for ; i >= 0 && i < len(fl.rows); i += d {
-		if r := fl.rows[i]; !r.header && !r.folder.NoSelect {
+		if r := fl.rows[i]; r.isFolder() && !r.folder.NoSelect {
 			break
 		}
 	}
@@ -622,7 +622,7 @@ func (s *IndexScreen) folderMouse(a *App, ev MouseEvent) tea.Cmd {
 		fl.top = max(0, min(len(fl.rows)-fl.h, fl.top+3))
 	case MouseClick, MouseDouble:
 		i := fl.top + ev.Y
-		if i < 0 || i >= len(fl.rows) || fl.rows[i].header {
+		if i < 0 || i >= len(fl.rows) || !fl.rows[i].isFolder() {
 			return nil
 		}
 		fl.sel = i

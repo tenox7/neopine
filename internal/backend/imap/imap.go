@@ -47,6 +47,10 @@ type Store struct {
 	uv       map[string]uint32 // UIDVALIDITY of each folder at its last Open
 
 	ns atomic.Pointer[namespace]
+	// statusSize: the server of the last connect has STATUS=SIZE.
+	// sizeRefused: it said so and then did not know the command.
+	statusSize  atomic.Bool
+	sizeRefused atomic.Bool
 }
 
 // namespace is the server's personal namespace (RFC 2342). Some servers
@@ -109,8 +113,9 @@ func (s *Store) full(name string) string {
 }
 
 var (
-	_ mail.Store   = (*Store)(nil)
-	_ mail.Watcher = (*Store)(nil)
+	_ mail.Store       = (*Store)(nil)
+	_ mail.Watcher     = (*Store)(nil)
+	_ mail.FolderSizer = (*Store)(nil)
 )
 
 // New makes an IMAP store for the account. It does not connect.
@@ -164,6 +169,7 @@ func (s *Store) connLocked(ctx context.Context) (*imapclient.Client, error) {
 		return nil, err
 	}
 	s.c = c
+	s.statusSize.Store(c.Caps().Has(imap.CapStatusSize))
 	s.learnNamespace(c)
 	return c, nil
 }
@@ -375,6 +381,67 @@ func (s *Store) Status(ctx context.Context, folder string) (mail.Folder, error) 
 		return nil
 	})
 	return f, err
+}
+
+// QuickSize tells whether the server gives the size of a folder in one
+// answer (STATUS=SIZE, RFC 8438). It is known after the connect.
+func (s *Store) QuickSize() bool { return s.statusSize.Load() && !s.sizeRefused.Load() }
+
+// FolderSize returns the bytes of all messages of a folder: from STATUS
+// when the server has STATUS=SIZE, else the sum of the sizes of the
+// messages (the folder is selected for that, and one line comes for
+// each message).
+func (s *Store) FolderSize(ctx context.Context, folder string) (int64, error) {
+	var size int64
+	known := false
+	err := s.do(ctx, "", func(c *imapclient.Client) error {
+		known = false
+		if !c.Caps().Has(imap.CapStatusSize) || s.sizeRefused.Load() {
+			return nil
+		}
+		st, err := c.Status(s.full(folder), &imap.StatusOptions{Size: true}).Wait()
+		var refused *imap.Error
+		if errors.As(err, &refused) {
+			// The server refused: STATUS for the selected folder (UW),
+			// or a folder that is not there. Count: that says which.
+			if refused.Type == imap.StatusResponseTypeBad {
+				s.sizeRefused.Store(true) // it does not know SIZE: do not ask again
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if st.Size != nil {
+			size, known = *st.Size, true
+		}
+		return nil
+	})
+	if err != nil || known {
+		return size, err
+	}
+	err = s.do(ctx, folder, func(c *imapclient.Client) error {
+		size = 0
+		// The count of a folder that was selected before may be old.
+		if err := c.Noop().Wait(); err != nil {
+			return err
+		}
+		if mb := c.Mailbox(); mb == nil || mb.NumMessages == 0 {
+			return nil
+		}
+		var all imap.SeqSet
+		all.AddRange(1, 0) // 1:*
+		cmd := c.Fetch(all, &imap.FetchOptions{RFC822Size: true})
+		for m := cmd.Next(); m != nil; m = cmd.Next() {
+			for it := m.Next(); it != nil; it = m.Next() {
+				if sz, ok := it.(imapclient.FetchItemDataRFC822Size); ok {
+					size += sz.Size
+				}
+			}
+		}
+		return cmd.Close()
+	})
+	return size, err
 }
 
 // selectedStatus counts the selected folder. RFC 3501 says a client should

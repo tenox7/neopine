@@ -107,6 +107,10 @@ type App struct {
 	// The backup that runs, or the last one of this session: backup.go.
 	backup *backupJob
 
+	// The Z key of the folder list, while it runs (sizes.go).
+	sizing  *sizeRun
+	sizeSeq int
+
 	// Pictures in the message text: images.go.
 	webimg *webimage.Client       // gets web pictures; nil = no web access (tests)
 	unsubs map[msgKey]*unsubState // the unsubscribe requests of this session (unsub.go)
@@ -443,6 +447,8 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.handleTrashListed(m)
 	case folderListedMsg:
 		return a.handleFolderListed(m)
+	case folderSizeMsg:
+		return a.handleFolderSize(m)
 	case discoveredMsg:
 		return a.handleDiscovered(m)
 	case accountClosedMsg:
@@ -573,6 +579,7 @@ func (a *App) quit() tea.Cmd {
 			// whole up to here; the next one goes on.
 			a.backup.cancel()
 		}
+		a.stopSizes()
 		for _, ac := range a.accounts {
 			if ac.watches != nil {
 				ac.stopWatches()

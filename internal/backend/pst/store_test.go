@@ -499,3 +499,43 @@ func TestDamagedStore(t *testing.T) {
 		t.Errorf("%d damaged files gave only %d messages: the damage is too hard for this test", rounds, read)
 	}
 }
+
+// TestFolderSize: the size of a folder is the sum the file gives for its
+// messages, the same before and after the folder was opened, and the
+// file does not change.
+func TestFolderSize(t *testing.T) {
+	st, path := store(t, psttest.Sample(), psttest.Options{})
+	before := sum(t, path)
+	var fs mail.FolderSizer = st
+	if !fs.QuickSize() {
+		t.Fatal("no quick sizes")
+	}
+	closed, err := fs.FolderSize(ctx, "INBOX")
+	if err != nil || closed <= 0 {
+		t.Fatalf("INBOX: %d %v", closed, err)
+	}
+	o, err := st.Open(ctx, "INBOX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envs, err := st.Envelopes(ctx, "INBOX", o.UIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want int64
+	for _, e := range envs {
+		want += e.Size
+	}
+	if open, err := fs.FolderSize(ctx, "INBOX"); err != nil || open != closed || open != want {
+		t.Fatalf("INBOX: %d before it was opened, %d after (%v), the messages have %d", closed, open, err, want)
+	}
+	if n, err := fs.FolderSize(ctx, "Deleted Items"); err != nil || n != 0 {
+		t.Fatalf("an empty folder: %d %v", n, err)
+	}
+	if _, err := fs.FolderSize(ctx, "NoSuch"); err == nil {
+		t.Fatal("a folder that is not there has a size")
+	}
+	if sum(t, path) != before {
+		t.Fatal("the file changed")
+	}
+}

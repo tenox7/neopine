@@ -284,6 +284,18 @@ messages where the server tells them.
   Return or >  open the folder       A  add a folder
   D            delete a folder       R  rename a folder
   W            find a folder         ^R refresh the list and counts
+  Z            count the sizes of all folders (Z again stops it)
+
+Sizes (KB, MB, GB) show at the right when the account has them at hand:
+mail in files, and an IMAP server that tells the size of a folder.
+Another IMAP server must tell the size of every message: that is the
+Z key.  It can take long in a large folder; the mail does not wait for
+it.  The sizes of Z are from the time of the count.
+
+The Total row under the folders of an account has the sums: folders,
+messages, size.  The messages show when every folder has a count.  When
+only some folders have a size, the row says how many.  With more than
+one account, the list ends with the sums of all accounts.
 
 A click selects a folder, a second click or a double click opens it.`
 

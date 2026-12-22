@@ -140,6 +140,24 @@ func (s *Store) info(f *folder) mail.Folder {
 		Messages: len(f.msgs), Unseen: unseen, UIDNext: uint32(f.nextUID)}
 }
 
+// QuickSize: the messages are in memory.
+func (s *Store) QuickSize() bool { return true }
+
+// FolderSize returns the bytes of the messages of a folder.
+func (s *Store) FolderSize(_ context.Context, name string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.get(name)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, m := range f.msgs {
+		n += int64(len(m.raw))
+	}
+	return n, nil
+}
+
 func (s *Store) Status(_ context.Context, name string) (mail.Folder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

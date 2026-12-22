@@ -100,6 +100,22 @@ func TestLive(t *testing.T) {
 	if err != nil || len(envs) != 2 {
 		t.Fatalf("envelopes: %v %d", err, len(envs))
 	}
+	// The size of a folder is what its messages have together: the same
+	// from STATUS (a server with STATUS=SIZE) and from the count.
+	var sum int64
+	for _, e := range envs {
+		sum += e.Size
+	}
+	if n, err := s.FolderSize(ctx, a); err != nil || n != sum {
+		t.Errorf("FolderSize of the open folder: %d %v, its messages have %d", n, err, sum)
+	}
+	if n, err := s.FolderSize(ctx, bb); err != nil || n != 0 {
+		t.Errorf("FolderSize of an empty folder: %d %v", n, err)
+	}
+	if _, err := s.FolderSize(ctx, base+delim+"none"); err == nil {
+		t.Error("FolderSize of a folder that is not there gave no error")
+	}
+	t.Logf("folder sizes at hand (STATUS=SIZE): %v", s.QuickSize())
 	for _, e := range envs {
 		switch e.UID {
 		case other:

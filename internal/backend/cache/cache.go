@@ -688,6 +688,29 @@ func (s *Store) Folders(ctx context.Context) ([]mail.Folder, error) {
 	return list, nil
 }
 
+// QuickSize: as the server store says; offline there are no sizes.
+func (s *Store) QuickSize() bool {
+	fs, ok := s.inner.(mail.FolderSizer)
+	return ok && !s.Offline() && fs.QuickSize()
+}
+
+// FolderSize asks the server. The cache has not every message, so
+// offline there is no size.
+func (s *Store) FolderSize(ctx context.Context, folder string) (int64, error) {
+	fs, ok := s.inner.(mail.FolderSizer)
+	if !ok {
+		return 0, mail.ErrNotSupported
+	}
+	if s.Offline() {
+		return 0, mail.ErrOffline
+	}
+	n, err := fs.FolderSize(ctx, folder)
+	if err != nil {
+		return 0, s.failed(err)
+	}
+	return n, nil
+}
+
 func (s *Store) Status(ctx context.Context, folder string) (mail.Folder, error) {
 	if !s.Offline() {
 		f, err := s.inner.Status(ctx, folder)

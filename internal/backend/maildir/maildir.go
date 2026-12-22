@@ -45,6 +45,7 @@ type index struct {
 }
 
 var _ mail.Store = (*Store)(nil)
+var _ mail.FolderSizer = (*Store)(nil)
 
 // New makes a maildir store rooted at acct.Path.
 func New(acct *config.Account, _ backend.Env) (mail.Store, error) {
@@ -122,6 +123,37 @@ func (s *Store) Folders(context.Context) ([]mail.Folder, error) {
 // Status counts the messages of one folder.
 func (s *Store) Status(_ context.Context, folder string) (mail.Folder, error) {
 	return s.status(folder)
+}
+
+// QuickSize: the size of a folder is the size of its files.
+func (s *Store) QuickSize() bool { return true }
+
+// FolderSize returns the bytes of the message files of a folder.
+func (s *Store) FolderSize(_ context.Context, folder string) (int64, error) {
+	dir, err := s.dir(folder)
+	if err != nil {
+		return 0, err
+	}
+	if !isMaildir(dir) {
+		return 0, fmt.Errorf("%s: %w", folder, mail.ErrNoFolder)
+	}
+	var n int64
+	for _, sub := range []string{"new", "cur"} {
+		ents, err := os.ReadDir(filepath.Join(dir, sub))
+		if err != nil {
+			return 0, err
+		}
+		for _, e := range ents {
+			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			// A message another program took away meanwhile has no size.
+			if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() {
+				n += fi.Size()
+			}
+		}
+	}
+	return n, nil
 }
 
 func (s *Store) status(folder string) (mail.Folder, error) {

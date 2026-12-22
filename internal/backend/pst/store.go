@@ -230,6 +230,31 @@ func (s *Store) Folders(context.Context) ([]mail.Folder, error) {
 	return out, nil
 }
 
+// QuickSize: the table of a folder has the size of each message.
+func (s *Store) QuickSize() bool { return true }
+
+// FolderSize returns the bytes of the messages of a folder, as the file
+// says them. It does not keep the list of a folder that is not open.
+func (s *Store) FolderSize(_ context.Context, name string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.folder(name)
+	if err != nil {
+		return 0, err
+	}
+	list := f.list
+	if !f.loaded {
+		if list, err = s.f.Messages(f.id); err != nil && f.info.Count > 0 {
+			return 0, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	var n int64
+	for _, m := range list {
+		n += m.Size
+	}
+	return n, nil
+}
+
 // Status gives the counts of one folder.
 func (s *Store) Status(_ context.Context, name string) (mail.Folder, error) {
 	s.mu.Lock()

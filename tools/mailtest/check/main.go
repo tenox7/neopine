@@ -49,7 +49,7 @@ type Server struct {
 	NoWatch bool   `toml:"no_watch"` // the server sends no new-mail notice to a watch (UW)
 }
 
-var watch = []string{"IMAP4rev2", "MOVE", "UIDPLUS", "SPECIAL-USE", "IDLE", "CONDSTORE", "QRESYNC", "LITERAL+", "UTF8=ACCEPT"}
+var watch = []string{"IMAP4rev2", "MOVE", "UIDPLUS", "SPECIAL-USE", "IDLE", "CONDSTORE", "QRESYNC", "LITERAL+", "UTF8=ACCEPT", "STATUS=SIZE"}
 
 func main() {
 	cfgDir := flag.String("config", "", "write a NeoPine config.toml with one account per server to this folder")
