@@ -4,6 +4,8 @@ A modern terminal email client that looks  like [Pine](https://en.wikipedia.org/
 
 ![NeoPine in kitty: the index with the folder pane and the preview, and messages with pictures](docs/demo.gif)
 
+Supported on MacOS, Linux, BSD, Windows, AIX, Solaris, Plan9.
+
 ## Running
 
 Download a binary from [Releases](https://github.com/tenox7/neopine/releases).
