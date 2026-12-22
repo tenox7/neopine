@@ -78,6 +78,8 @@ type monkeyRun struct {
 	// Counts for the log: events with a move that waits, undos, moves done.
 	waited, undone, moved int
 	filtered              int // events with a filter on the index
+	// files: message files of the command line; a new App gets them too.
+	files []string
 }
 
 func monkey(t *testing.T, seed uint64, steps int) {
@@ -143,7 +145,7 @@ func (m *monkeyRun) start(general string) {
 	// in main.
 	old.a.StopBackup(20 * time.Second)
 	m.t.Cleanup(func() { m.ta.a.StopBackup(20 * time.Second) })
-	a := New(Options{Config: cfg, Caps: old.a.caps, Mode: "modern", Creds: old.a.creds, Plugins: old.a.plugins, Book: old.a.book})
+	a := New(Options{Config: cfg, Caps: old.a.caps, Mode: "modern", Creds: old.a.creds, Plugins: old.a.plugins, Book: old.a.book, Files: m.files})
 	a.purgeSync, a.noTimers = true, true
 	a.webimg = nil // no test asks the web for pictures
 	m.ta = &testApp{t: m.t, a: a, wait: old.wait}

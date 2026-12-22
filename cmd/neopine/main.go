@@ -53,7 +53,7 @@ func main() {
 	version := flag.Bool("version", false, "print the version")
 	doBackup := flag.Bool("backup", false, "copy all mail into files, as \"neopine backup\" (neopine backup -h tells more)")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "NeoPine %s - mail in the style of Pine\n\nusage: neopine [options] [address|mailto:...]\n       neopine [options] FILE.pst      read an Outlook data file (.pst, .ost)\n       neopine backup [options] [folder]\n\n", ui.Version)
+		fmt.Fprintf(os.Stderr, "NeoPine %s - mail in the style of Pine\n\nusage: neopine [options] [address|mailto:...]\n       neopine [options] FILE.eml      read a message file (one or more)\n       neopine [options] FILE.pst      read an Outlook data file (.pst, .ost)\n       neopine backup [options] [folder]\n\n", ui.Version)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -74,19 +74,20 @@ func main() {
 	if *ascii {
 		*charset = "ascii"
 	}
-	files, to := outlookFiles(flag.Args())
+	files, to := mailFiles(flag.Args())
 	if err := run(*cfgPath, *mode, *charset, *ascii, *demo, *noProbe, *debug, strings.Join(to, ", "), files); err != nil {
 		fmt.Fprintln(os.Stderr, "neopine:", err)
 		os.Exit(1)
 	}
 }
 
-// outlookFiles takes the Outlook data files out of the arguments: the
-// names that end in .pst or .ost and are files. The rest are addresses.
-func outlookFiles(args []string) (files, rest []string) {
+// mailFiles takes the mail files out of the arguments: the names that
+// end in .eml (a message), .pst or .ost (an Outlook data file) and are
+// files. The rest are addresses.
+func mailFiles(args []string) (files, rest []string) {
 	for _, a := range args {
 		ext := strings.ToLower(filepath.Ext(a))
-		if st, err := os.Stat(a); (ext == ".pst" || ext == ".ost") && err == nil && st.Mode().IsRegular() {
+		if st, err := os.Stat(a); (ext == ".eml" || ext == ".pst" || ext == ".ost") && err == nil && st.Mode().IsRegular() {
 			if abs, err := filepath.Abs(a); err == nil {
 				a = abs
 			}

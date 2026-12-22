@@ -100,7 +100,9 @@ func (st *unsubState) way(a *App) unsubWay {
 // its key. nil: the message names no way to unsubscribe.
 func (s *ViewerScreen) unsubOf(a *App) (*unsubState, msgKey) {
 	k := msgKey{s.f.acct, s.f.name, s.uid}
-	if s.c == nil {
+	if s.c == nil || s.attached {
+		// An attached message was sent to another person, or long ago:
+		// its list is not one to leave from here.
 		return nil, k
 	}
 	if st := a.unsubs[k]; st != nil {

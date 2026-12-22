@@ -205,7 +205,7 @@ func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 	}
 	ac := f.acct
 	if ac.readOnly() {
-		return a.copyOut(f, uids) // nothing can leave an Outlook data file
+		return a.copyOut(f, uids) // nothing can leave an Outlook data file or a message file
 	}
 	dflt := lastMoveFolder[ac]
 	if dflt == "" {
@@ -630,10 +630,13 @@ func keyLabel(k string) string {
 
 func (a *App) runUserCommand(k string) (tea.Cmd, bool) {
 	context := "index"
-	if _, ok := a.top().(*ViewerScreen); ok {
-		context = "view"
-	}
 	f := a.folder
+	if v, ok := a.top().(*ViewerScreen); ok {
+		context = "view"
+		if v.attached {
+			f = v.f // the attached message, not the one of the open folder
+		}
+	}
 	for _, c := range a.plugins.Commands(context) {
 		if c.Key != k {
 			continue

@@ -255,6 +255,10 @@ Every part of the message.  Return views the selected one:
 
   text      in the pager
   HTML      as text
+  a message (a forwarded message, a .eml file) in the message view, as
+            a message of a folder: its text, pictures, links and its
+            own attachments.  There R replies, F forwards, E saves it
+            as a file and V copies it to a folder.  < goes back.
   images    in the terminal, with sixel (xterm -ti vt340, foot, WezTerm,
             mlterm, a real VT340), kitty graphics (kitty, Ghostty) or
             iTerm2 inline images; else with the image viewer
@@ -395,6 +399,10 @@ Pine knows: mbox, MMDF, MBX, MIX, MH, MX, Tenex, MTX, and maildir.
 New folders are mbox (folder_format changes that). Mail goes out with
 sendmail, or an SMTP server.  A folder name that starts with / or ~ is
 that file, e.g. G ~/mbox.
+
+Message file (.eml): "neopine FILE.eml" shows the message; with more
+files, the index lists them.  NeoPine only reads the files.  V copies a
+message to a folder of your first account; R and F write with it.
 
 Outlook data file (.pst or .ost): the account type is pst, and path is
 the file.  NeoPine only reads the file and never changes it: D, X and

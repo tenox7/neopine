@@ -26,7 +26,15 @@ type AttachScreen struct {
 }
 
 func newAttachScreen(f *Folder, c *cachedMsg) *AttachScreen {
-	return &AttachScreen{f: f, c: c, parts: c.parsed.Parts}
+	s := &AttachScreen{f: f, c: c, parts: c.parsed.Parts}
+	// The cursor starts on an attached message: Return opens it.
+	for i, p := range s.parts {
+		if isMessagePart(p) && p != c.parsed.Body {
+			s.sel = i
+			break
+		}
+	}
+	return s
 }
 
 func (s *AttachScreen) Title() string { return "ATTACHMENT INDEX" }
@@ -57,7 +65,7 @@ func (s *AttachScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 	case "down", "n", "j", "tab":
 		s.sel = min(len(s.parts)-1, s.sel+1)
 	case "enter", ">", "v", "right":
-		return a.viewPart(s.cur()), true
+		return a.viewPart(s.cur(), s.f.acct), true
 	case "<", ",", "left", "esc":
 		a.Pop()
 	case "s":
@@ -96,7 +104,7 @@ func (s *AttachScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 		if i >= 0 && i < len(s.parts) {
 			s.sel = i
 			if ev.Kind == MouseDouble {
-				return a.viewPart(s.cur())
+				return a.viewPart(s.cur(), s.f.acct)
 			}
 		}
 	}
@@ -135,12 +143,15 @@ func (s *AttachScreen) View(a *App, w, h int) []string {
 	return out
 }
 
-// viewPart shows a part: text in the pager, images in the terminal.
-func (a *App) viewPart(p *msg.Part) tea.Cmd {
+// viewPart shows a part: text in the pager, images in the terminal, a
+// message in the message view. of is the account of its message.
+func (a *App) viewPart(p *msg.Part, of *Account) tea.Cmd {
 	if p == nil {
 		return nil
 	}
 	switch {
+	case isMessagePart(p):
+		return a.viewAttached(p, of)
 	case p.IsImage():
 		if a.imageProto == "" {
 			return a.openPart(p)
@@ -158,14 +169,6 @@ func (a *App) viewPart(p *msg.Part) tea.Cmd {
 		a.Push(newTextScreen("ATTACHED TEXT", text))
 	case p.IsText():
 		a.Push(newTextScreen("ATTACHED TEXT", string(p.Body)))
-	case p.Type == "message/rfc822":
-		pm, err := msg.Parse(p.Body, msg.Options{})
-		if err != nil {
-			a.Error("%v", err)
-			return nil
-		}
-		hdr := fmt.Sprintf("Date: %s\nFrom: %s\nTo: %s\nSubject: %s\n\n", pm.Date.Format("Mon, 2 Jan 2006 15:04"), pm.HeaderValue("From"), pm.HeaderValue("To"), pm.Subject)
-		a.Push(newTextScreen("ATTACHED MESSAGE", hdr+pm.Text))
 	default:
 		// A winmail.dat with no files in it: its text.
 		if text, ok := msg.WinmailText(p); ok {

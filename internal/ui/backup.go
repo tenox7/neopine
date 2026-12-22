@@ -61,6 +61,9 @@ func (a *App) startBackup(full, verify bool) tea.Cmd {
 	// Copies: Setup can change an account while the backup reads it.
 	cfgs := make([]*config.Account, 0, len(a.accounts))
 	for _, ac := range a.accounts {
+		if !ac.inConfig() {
+			continue // message files of the command line: not mail of an account
+		}
 		c := *ac.Cfg
 		cfgs = append(cfgs, &c)
 	}
@@ -328,7 +331,9 @@ func (s *BackupScreen) View(a *App, w, h int) []string {
 	field("Format", format+" - "+backup.FormatInfo(format))
 	names := make([]string, 0, len(a.accounts))
 	for _, ac := range a.accounts {
-		names = append(names, ac.Name())
+		if ac.inConfig() {
+			names = append(names, ac.Name())
+		}
 	}
 	field("Accounts", fmt.Sprintf("%d (%s)", len(names), strings.Join(names, ", ")))
 	switch {

@@ -44,6 +44,15 @@ type Account struct {
 
 	watches map[string]context.CancelFunc // folder -> running IDLE
 	counts  map[string]int                // last UIDNEXT (or count) of watched folders
+
+	// Messages that are not in a mailbox (eml.go).
+	// parent: this is the account of a message that is attached to a
+	// message of parent. It is in no list of accounts.
+	parent *Account
+	// files: how many messages it has. viewFirst: the one message file
+	// of the command line shows as soon as its folder is open.
+	files     int
+	viewFirst bool
 }
 
 // stopWatches ends every IDLE of the account.
@@ -210,7 +219,7 @@ func (a *App) newAccount(c *config.Account) *Account {
 // withCache puts the disk cache in front of a network store.
 func (a *App) withCache(c *config.Account, st mail.Store) mail.Store {
 	switch c.Type {
-	case "demo", "maildir", "local", "pst":
+	case "demo", "maildir", "local", "pst", emlType:
 		return st
 	}
 	if !config.Bool(a.cfg.General.Cache, true) {
@@ -401,7 +410,8 @@ func (ac *Account) watchedFolders() []string {
 // or reloads the open folder of a reconnected account.
 func (a *App) openInitial(ac *Account) tea.Cmd {
 	if a.folder == nil && ac == a.accounts[0] {
-		return a.openCmd(ac, ac.FolderFor(mail.RoleInbox), false, a.cfg.General.InitialScreen == "index")
+		// Message files of the command line show at once.
+		return a.openCmd(ac, ac.FolderFor(mail.RoleInbox), false, a.cfg.General.InitialScreen == "index" || ac.Cfg.Type == emlType)
 	}
 	if a.folder != nil && a.folder.acct == ac {
 		return a.openCmd(ac, a.folder.name, true, false)
@@ -529,7 +539,15 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 		}
 		// Moves made in the old folder while this one opened: U cannot
 		// reach them any more, so they go now.
-		return a.startMoves(true), true
+		cmd := a.startMoves(true)
+		if m.acct.viewFirst {
+			// The one message file of the command line: its text.
+			m.acct.viewFirst = false
+			if _, index := a.top().(*IndexScreen); index && f.Count() == 1 {
+				cmd = tea.Batch(cmd, a.viewMessage(0))
+			}
+		}
+		return cmd, true
 
 	case envelopesMsg:
 		f := a.folder

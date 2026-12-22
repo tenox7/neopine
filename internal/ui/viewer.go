@@ -95,13 +95,22 @@ type ViewerScreen struct {
 	keep             bool
 	keepImg          bool // that line was a line of a picture
 	keepSrc, keepOff int
+
+	// attached: the message is a part of another message (eml.go). It
+	// is in no folder: f is a folder of its own, with this one message.
+	attached bool
 }
 
 func newViewer(f *Folder, uid mail.UID) *ViewerScreen {
 	return &ViewerScreen{f: f, uid: uid, linkSel: -1}
 }
 
-func (s *ViewerScreen) Title() string { return "MESSAGE TEXT" }
+func (s *ViewerScreen) Title() string {
+	if s.attached {
+		return "ATTACHED MESSAGE"
+	}
+	return "MESSAGE TEXT"
+}
 
 func (s *ViewerScreen) Info(a *App) string {
 	f := s.f
@@ -109,6 +118,9 @@ func (s *ViewerScreen) Info(a *App) string {
 	pct := ""
 	if n := len(s.lines); n > s.height && s.height > 0 {
 		pct = fmt.Sprintf(" %d%%", min(100, (s.top+s.height)*100/n))
+	}
+	if s.attached {
+		return msg.Truncate(f.acct.Name(), 40, "...") + pct
 	}
 	return fmt.Sprintf("Folder: %s  Message %d of %d%s", f.name, i+1, f.Count(), pct)
 }
@@ -123,6 +135,9 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
 		K("Z", "Unsubscribe"), K(spamKey, spamName(s.f)),
+	}
+	if s.attached {
+		return append(attachedKeys(keys), userKeys(a, "view")...)
 	}
 	nameUndo(a, keys)
 	return append(keys, userKeys(a, "view")...)
@@ -217,6 +232,9 @@ func (s *ViewerScreen) goTo(a *App, delta int) tea.Cmd {
 
 func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 	page := max(1, s.height-2)
+	if s.attached && s.attachedKey(a, k) {
+		return nil, true
+	}
 	switch k {
 	case "up", "k", "ctrl+p":
 		s.top--
@@ -406,6 +424,9 @@ func (s *ViewerScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 		}
 		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkPart {
 			if s.c != nil {
+				if at := attachedMessages(s.c.parsed); len(at) == 1 && !s.preview {
+					return a.viewAttached(at[0], s.f.acct) // the one attached message
+				}
 				a.Push(newAttachScreen(s.f, s.c))
 			}
 		}
@@ -645,6 +666,11 @@ func (s *ViewerScreen) head(a *App, w int, hdr func(name, value string)) {
 			rows = append(rows, fmt.Sprintf("%-4s OK     %11s  %s", at.ID, humanSize(int64(len(at.Body))), describePart(at)))
 		}
 		s.box(a, "Parts/Attachments", rows, w)
+		if n := len(attachedMessages(p)); n > 0 {
+			// A click on the line opens the message, or the list.
+			note := plural2(n, "[ Attached message: > and Return open it ]", "[ %d attached messages: > and Return open one ]")
+			add(lkPart, "  "+msg.Truncate(note, max(10, w-3), "..."))
+		}
 		add(lkBody, "")
 	}
 }

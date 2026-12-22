@@ -37,6 +37,13 @@ func (s *AccountsScreen) cur(a *App) *Account {
 
 func (s *AccountsScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 	ac := s.cur(a)
+	if ac != nil && !ac.inConfig() {
+		switch k {
+		case "d", "l", "o", "f", "enter", ">":
+			a.Error("%q is %s of the command line: it has no settings, and it goes away when you quit", ac.Name(), ac.kind())
+			return nil, true
+		}
+	}
 	switch k {
 	case "up", "p":
 		s.sel = max(0, s.sel-1)

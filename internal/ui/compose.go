@@ -78,10 +78,12 @@ type ComposeScreen struct {
 func (a *App) Compose(d *msg.Draft, reply *replyInfo) tea.Cmd {
 	ac := a.Account()
 	if ac.readOnly() {
-		// An Outlook data file sends nothing and keeps no drafts: the
-		// first account that does writes the message.
+		// An Outlook data file or a message file sends nothing and
+		// keeps no drafts: the first account that does writes the
+		// message.
+		ro := ac
 		if ac = a.writable(); ac == nil {
-			a.Error("This account is an Outlook data file: it sends no mail. Add an account that does: S, A, A")
+			a.Error("This account is %s: it sends no mail. Add an account that does: S, A, A", ro.kind())
 			return nil
 		}
 	}

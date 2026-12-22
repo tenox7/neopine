@@ -13,7 +13,8 @@ import (
 )
 
 // readOnly reports an account whose mail NeoPine never changes: an
-// Outlook data file (type pst).
+// Outlook data file (type pst), message files, an attached message
+// (eml.go).
 func (ac *Account) readOnly() bool {
 	if ac == nil || ac.Store == nil {
 		return false
@@ -25,8 +26,11 @@ func (ac *Account) readOnly() bool {
 // where is what names the place of the account's mail for the user: its
 // address, or the file of an Outlook data file.
 func (ac *Account) where() string {
-	if ac.Cfg.Type == "pst" {
+	switch {
+	case ac.Cfg.Type == "pst", ac.Cfg.Type == emlType && ac.files == 1 && ac.parent == nil:
 		return ac.Cfg.Path
+	case ac.Cfg.Type == emlType:
+		return ac.kind()
 	}
 	return ac.Cfg.Email
 }
@@ -48,7 +52,7 @@ func (a *App) refuse(ac *Account) bool {
 	if !ac.readOnly() {
 		return false
 	}
-	a.Error("<%s> is an Outlook data file: NeoPine only reads it. V copies messages to another account", ac.Name())
+	a.Error("<%s> is %s: NeoPine only reads it. V copies messages to another account", ac.Name(), ac.kind())
 	return true
 }
 
@@ -57,9 +61,9 @@ var lastCopyFolder = map[*Account]string{}
 // copyOut is V in a read-only account: the messages are copied to a
 // folder of the first account that takes mail. The file stays as it is.
 func (a *App) copyOut(f *Folder, uids []mail.UID) tea.Cmd {
-	src, dst := f.acct, a.writable()
+	src, dst := f.acct, a.writableFor(f.acct)
 	if dst == nil {
-		a.Error("<%s> is an Outlook data file, and there is no other account to copy to. Add one: S, A, A", src.Name())
+		a.Error("<%s> is %s, and there is no other account to copy to. Add one: S, A, A", src.Name(), src.kind())
 		return nil
 	}
 	dflt := lastCopyFolder[dst]
