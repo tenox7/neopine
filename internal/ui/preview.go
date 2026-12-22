@@ -50,6 +50,9 @@ func (s *IndexScreen) syncPreview(a *App) tea.Cmd {
 		return nil
 	}
 	uid := f.UIDAt(f.cur)
+	if f.keepNew != uid {
+		f.keepNew = 0 // the cursor left the message the user marked unread
+	}
 	if s.pv != nil && s.pv.f == f && s.pv.uid == uid {
 		if s.pvMissed {
 			// Its tick came while another screen was on top: the wait
@@ -136,6 +139,9 @@ func (s *IndexScreen) Update(a *App, m tea.Msg) tea.Cmd {
 				// The message stayed: its pictures may load now
 				// (Fetch starts them, right after this).
 				s.pv.pics = s.previewHasPictures(a)
+				if s.pv.f.keepNew == m.uid {
+					return nil // the user marked it unread: it stays so
+				}
 				return a.markSeen(s.pv.f, m.uid)
 			}
 			return nil

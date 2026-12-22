@@ -29,6 +29,10 @@ type Folder struct {
 	hidden map[mail.UID]bool
 	// filter: the view has only the messages that match (filter.go).
 	filter *filter
+	// keepNew: the user marked this message unread (^T) and the cursor
+	// is still on it. The preview pane does not mark it read again
+	// before the cursor has left it. 0 = none.
+	keepNew mail.UID
 }
 
 // NewFolder makes the model of a freshly opened folder.

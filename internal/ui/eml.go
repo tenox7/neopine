@@ -132,7 +132,7 @@ func (s *ViewerScreen) attachedKey(a *App, k string) (handled bool) {
 		a.Pop() // back to the list of attachments
 	case "n", "p", "left", "right":
 		a.Status("An attached message has no next or previous message. < goes back")
-	case "d", "delete", "u", "*", "x", spamKey, "z":
+	case "d", "delete", "u", "*", "ctrl+t", "alt+u", "x", spamKey, "z":
 		a.Error("This is an attached message: the command is for a message of a folder. V copies it to a folder")
 	default:
 		return false
@@ -145,7 +145,7 @@ func attachedKeys(keys []Key) []Key {
 	out := keys[:0:0]
 	for _, k := range keys {
 		switch k.Label {
-		case "P", "N", "D", "U", "*", "Z", spamKey:
+		case "P", "N", "D", "U", "*", "^T", "Z", spamKey:
 			continue
 		case "<":
 			k.Name = "Back"

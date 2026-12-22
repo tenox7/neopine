@@ -132,7 +132,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
 		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"), K("V", "Move"),
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
-		K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
+		K("^T", "Read/Unread"), K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
 		K("Z", "Unsubscribe"), K(spamKey, spamName(s.f)),
 	}
@@ -294,6 +294,17 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 	case "*":
 		on := !s.f.Flags(s.uid).Has(mail.FlagFlagged)
 		return a.setFlag([]mail.UID{s.uid}, mail.FlagFlagged, on, false), true
+	case "ctrl+t", "alt+u":
+		// Read or unread. The message stays open; an unread one stays
+		// unread until it is opened again.
+		on := !s.f.Flags(s.uid).Has(mail.FlagSeen)
+		cmd := a.setFlag([]mail.UID{s.uid}, mail.FlagSeen, on, false)
+		if on {
+			a.Status("Message marked as read")
+		} else {
+			a.Status("Message marked as unread")
+		}
+		return cmd, true
 	case "r":
 		return a.replyTo(s.f, s.uid), true
 	case "f":

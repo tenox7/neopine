@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -87,6 +88,7 @@ func (a *App) viewMessage(i int) tea.Cmd {
 		return nil
 	}
 	f.cur = i
+	f.keepNew = 0 // a message that is opened is read
 	v := newViewer(f, f.UIDAt(i))
 	if _, ok := a.top().(*ViewerScreen); ok {
 		a.Replace(v)
@@ -105,6 +107,13 @@ func (a *App) setFlag(uids []mail.UID, flag mail.Flag, on bool, advance bool) te
 	}
 	for _, uid := range uids {
 		f.SetFlag(uid, flag, on)
+	}
+	if flag == mail.FlagSeen {
+		// Unread by hand stays unread while the cursor is on it.
+		f.keepNew = 0
+		if cur := f.UIDAt(f.cur); !on && slices.Contains(uids, cur) {
+			f.keepNew = cur
+		}
 	}
 	if flag == mail.FlagDeleted {
 		a.markDeleted(f.acct, f.name, uids, on)

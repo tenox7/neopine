@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,12 +81,13 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
 		K("M", "Main Menu"), K("C", "Compose"), K("V", "Move"), K("X", "Expunge"),
-		K("*", "Flag"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
+		K("*", "Flag"), K("^T", "Read/Unread"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
 		K("T", "TakeAddr"), K("E", "Export"), K("|", "Pipe"), K("G", "GotoFldr"),
 		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
 		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"),
 		K("(", "NarrowName"), K(")", "WidenName"), K("Q", "Quit"),
 		K(spamKey, spamName(a.folder)), K("/", "Filter"),
+		K(";", "MarkByWord"), K("^R", "CheckMail"),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -174,9 +176,12 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		on := !f.Flags(uid).Has(mail.FlagFlagged)
 		return a.setFlag(f.Targets(), mail.FlagFlagged, on, false), true
 	case "ctrl+t", "alt+u":
-		uid := f.UIDAt(f.cur)
-		on := !f.Flags(uid).Has(mail.FlagSeen)
-		return a.setFlag(f.Targets(), mail.FlagSeen, on, false), true
+		// Read or unread. One of them is unread: all become read. All
+		// are read: all become unread. (Not from the message under the
+		// cursor: with marked messages it is often not one of them.)
+		uids := f.Targets()
+		on := slices.ContainsFunc(uids, func(uid mail.UID) bool { return !f.Flags(uid).Has(mail.FlagSeen) })
+		return a.setFlag(uids, mail.FlagSeen, on, false), true
 	case ":":
 		uid := f.UIDAt(f.cur)
 		if f.marked[uid] {

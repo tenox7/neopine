@@ -110,12 +110,13 @@ Acting:   D delete (moves to Trash; see Setup > Accounts > F)
           R reply     F forward     V move to another folder
           ! report spam: the mail goes to the Junk folder
           * flag      E export to a file    | pipe to a command
+          ^T mark as unread; on an unread message: as read (also Alt+U)
           T take the sender's address into the address book
           W search (headers here, then the server)    $ sort
           / filter: show only the messages that have a text
           G go to another folder      ^R check for new mail now
 
-When messages are marked, D, U, V, ! and * work on all of them.
+When messages are marked, D, U, V, !, * and ^T work on all of them.
 
 D, V and ! take the mail out of the list at once.  The server moves it
 60 seconds after your last D, V, ! or U (undo-seconds in Setup > Config;
@@ -201,6 +202,8 @@ Acting:   R reply   F forward   D delete   V move   * flag
           ! report spam (to Junk; in the Junk folder: not spam, to INBOX)
           U undo the last D, V or ! (it shows the message again)
           E export  | pipe      T take address      W search the text
+          ^T mark as unread (^T again: as read).  It stays unread until
+          you open it again.
 Parts:    > lists the attachments: view, save, pipe, open
 Headers:  H shows every header line, H again the short form
 Links:    Tab and Shift+Tab select links, Return opens the selected one;
