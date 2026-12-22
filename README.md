@@ -6,13 +6,14 @@ A modern terminal email client that looks  like [Pine](https://en.wikipedia.org/
 
 ## Running
 
-With Go:
+Download a binary from [Releases](https://github.com/tenox7/neopine/releases).
+
+If you have Go:
 
 ```
 go run github.com/tenox7/neopine/cmd/neopine@latest
 ```
 
-Or download a binary from [Releases](https://github.com/tenox7/neopine/releases).
 
 ## Images
 
