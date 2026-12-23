@@ -276,7 +276,7 @@ func TestAttachedKeysLeaveFolder(t *testing.T) {
 				k = "space"
 			}
 			switch strings.ToLower(k) {
-			case "q", "c", "r", "f", "v", "e", "|", "s", "a", "b", "t":
+			case "q", "c", "r", "f", "v", "e", "|", "s", "a", "b", "t", "@":
 				continue // they ask, write a new message, or open Setup or the backup
 			}
 			ta.a.showIndex()

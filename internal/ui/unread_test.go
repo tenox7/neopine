@@ -42,7 +42,7 @@ func TestIndexMenuComplete(t *testing.T) {
 	for _, k := range ta.a.top().Keys(ta.a) {
 		have[k.bind()] = k.Name
 	}
-	for _, k := range []string{"ctrl+t", ";", "ctrl+r", "/", "!", "*", ":", "$", "tab", "[", "]", "=", "\\", "~", "(", ")", "g", "x", "v", "e", "|", "t", "w"} {
+	for _, k := range []string{"ctrl+t", ";", "ctrl+r", "/", "!", "*", ":", "$", "tab", "[", "]", "=", "\\", "~", "(", ")", "g", "x", "v", "e", "|", "t", "w", "@"} {
 		if have[k] == "" {
 			t.Errorf("the key menu of the index has no %q", k)
 		}

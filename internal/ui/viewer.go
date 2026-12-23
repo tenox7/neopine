@@ -134,7 +134,7 @@ func (s *ViewerScreen) Keys(a *App) []Key {
 		K("E", "Export"), K("|", "Pipe"), K("H", "HdrMode"), K("*", "Flag"),
 		K("^T", "Read/Unread"), K("T", "TakeAddr"), K("W", "WhereIs"), K("Tab", "NextLink"), K("Q", "Quit"),
 		K("Y", "Pictures"), K("[", "PicSmaller"), K("]", "PicBigger"),
-		K("Z", "Unsubscribe"), K(spamKey, spamName(s.f)),
+		K("Z", "Unsubscribe"), K(spamKey, spamName(s.f)), K(composeToKey, "ComposeTo"),
 	}
 	if s.attached {
 		return append(attachedKeys(keys), userKeys(a, "view")...)
@@ -337,6 +337,10 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 	case "t":
 		if s.c != nil {
 			return a.takeAddr(&mail.Envelope{From: s.c.parsed.From}), true
+		}
+	case composeToKey:
+		if s.c != nil {
+			return a.composeToSender(s.c.parsed.From), true
 		}
 	case "y":
 		return s.askImages(a), true

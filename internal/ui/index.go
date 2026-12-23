@@ -87,7 +87,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"),
 		K("(", "NarrowName"), K(")", "WidenName"), K("Q", "Quit"),
 		K(spamKey, spamName(a.folder)), K("/", "Filter"),
-		K(";", "MarkByWord"), K("^R", "CheckMail"),
+		K(";", "MarkByWord"), K("^R", "CheckMail"), K(composeToKey, "ComposeTo"),
 	}
 	if a.folder != nil && a.folder.role == mail.RoleDrafts {
 		keys = append(keys, K("Ret", "Resume"))
@@ -208,6 +208,8 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return a.pipe(f, f.UIDAt(f.cur)), true
 	case "t":
 		return a.takeAddr(f.EnvAt(f.cur)), true
+	case composeToKey:
+		return a.composeTo(f, f.UIDAt(f.cur)), true
 	case "w", "ctrl+w":
 		return a.whereIs(f, s), true
 	case "/":

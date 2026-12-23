@@ -149,6 +149,15 @@ func (s *ComposeScreen) visible() []*hdrField {
 
 func (s *ComposeScreen) inBody() bool { return s.focus >= len(s.visible()) }
 
+// focusOn puts the cursor on a header line of the message.
+func (s *ComposeScreen) focusOn(name string) {
+	for i, f := range s.visible() {
+		if f.name == name {
+			s.focus = i
+		}
+	}
+}
+
 func (s *ComposeScreen) cur() *hdrField {
 	v := s.visible()
 	if s.focus < len(v) {

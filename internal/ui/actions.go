@@ -186,6 +186,54 @@ func (a *App) forward(f *Folder, uid mail.UID) tea.Cmd {
 	})
 }
 
+// composeToKey is ComposeTo: a new message to the sender of a message.
+// The letters of the index and of the message text are all in use.
+const composeToKey = "@"
+
+// composeTo starts a new, empty message to the sender of a message: C
+// with the To line filled. It is not a reply: no text and no subject of
+// the message, and nothing links the two.
+func (a *App) composeTo(f *Folder, uid mail.UID) tea.Cmd {
+	if f == nil || uid == 0 {
+		a.Error("No message")
+		return nil
+	}
+	if e := f.envs[uid]; e != nil && len(senders(e.From)) > 0 {
+		return a.composeToSender(e.From)
+	}
+	// The index line of some stores has the name of the sender only (an
+	// Outlook data file): the message has the address.
+	return a.withMessage(f, uid, func(a *App, c cachedMsg) tea.Cmd {
+		return a.composeToSender(c.parsed.From)
+	})
+}
+
+// senders gives the addresses of a From line that a mail can go to.
+func senders(from []mail.Address) []mail.Address {
+	var out []mail.Address
+	for _, ad := range from {
+		if strings.Contains(ad.Email, "@") {
+			out = append(out, ad)
+		}
+	}
+	return out
+}
+
+func (a *App) composeToSender(from []mail.Address) tea.Cmd {
+	to := senders(from)
+	if len(to) == 0 {
+		a.Error("This message has no address of a sender to write to")
+		return nil
+	}
+	// Not composeNew: an interrupted message is not offered here, as R
+	// does not offer it. It waits for the next C.
+	cmd := a.Compose(&msg.Draft{To: to}, nil)
+	if s, ok := a.top().(*ComposeScreen); ok {
+		s.focusOn("Subject") // the To line is done: the subject is next
+	}
+	return cmd
+}
+
 func (a *App) resumeDraft(f *Folder, uid mail.UID) tea.Cmd {
 	return a.withMessage(f, uid, func(a *App, c cachedMsg) tea.Cmd {
 		d := draftFrom(c.parsed)
