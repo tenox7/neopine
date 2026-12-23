@@ -103,6 +103,7 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	a := New(Options{Config: cfg, Caps: term.Caps{}, Mode: "modern", Creds: auth.NewManager(dir), Plugins: pl, Book: book, Debug: dbg})
 	a.purgeSync = true // the test helper drops slow commands
 	a.webimg = nil     // no test asks the web for pictures (viewer_images_test.go gives a local server)
+	a.spellFind = nil  // no test starts a spell checker (spell_test.go gives one that starts nothing)
 	a.noTimers = wait > time.Second
 	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}
 	a.open = ta.openOther // no test starts a browser or a viewer
@@ -404,21 +405,16 @@ func TestMoveKeys(t *testing.T) {
 		if !move || !menu {
 			t.Errorf("%s: the key menu has V Move %v, M Main Menu %v", where, move, menu)
 		}
-		ta.key("s")
-		if _, ok := a.top().(*SetupScreen); !ok || a.prompt != nil {
-			t.Fatalf("%s: S gave %T, prompt %v", where, a.top(), a.prompt != nil)
-		}
-		ta.key("<")
-		if a.top() != top {
-			t.Fatalf("%s: < from Setup gave %T", where, a.top())
-		}
-		ta.key("v")
-		if a.prompt == nil || !strings.HasPrefix(a.prompt.Label, "MOVE to folder") || a.top() != top {
-			t.Fatalf("%s: V gave prompt %v, screen %T", where, a.prompt, a.top())
-		}
-		ta.key("esc")
-		if a.prompt != nil {
-			t.Fatalf("%s: Esc left the question", where)
+		// S is a second key for Move here (Pine's key), not Setup.
+		for _, k := range []string{"v", "s"} {
+			ta.key(k)
+			if a.prompt == nil || !strings.HasPrefix(a.prompt.Label, "MOVE to folder") || a.top() != top {
+				t.Fatalf("%s: %s gave prompt %v, screen %T", where, k, a.prompt, a.top())
+			}
+			ta.key("esc")
+			if a.prompt != nil {
+				t.Fatalf("%s: Esc left the question", where)
+			}
 		}
 	}
 	inbox, archive := len(ta.uids("INBOX")), len(ta.uids("Archive"))
@@ -449,6 +445,34 @@ func TestMoveKeys(t *testing.T) {
 	if slices.Contains(ta.uids("INBOX"), uid) || len(ta.uids("Archive")) != archive+1 {
 		t.Fatalf("V in the viewer: INBOX %d, Archive %d", len(ta.uids("INBOX")), len(ta.uids("Archive")))
 	}
+	// S moves a message too, in the index and in the viewer.
+	ta.key("i")
+	uid = ta.cur()
+	ta.key("s")
+	ta.typeText("Archive")
+	if slices.Contains(ta.uids("INBOX"), uid) || len(ta.uids("Archive")) != archive+2 {
+		t.Fatalf("S in the index: INBOX %d, Archive %d", len(ta.uids("INBOX")), len(ta.uids("Archive")))
+	}
+	ta.key("enter")
+	uid = a.top().(*ViewerScreen).uid
+	ta.key("s")
+	ta.typeText("Archive")
+	if slices.Contains(ta.uids("INBOX"), uid) || len(ta.uids("Archive")) != archive+3 {
+		t.Fatalf("S in the viewer: INBOX %d, Archive %d", len(ta.uids("INBOX")), len(ta.uids("Archive")))
+	}
+	// On the other screens S is Setup, as before.
+	ta.key("m")
+	ta.key("s")
+	if _, ok := a.top().(*SetupScreen); !ok {
+		t.Fatalf("S in the main menu gave %T", a.top())
+	}
+	ta.key("<")
+	ta.key("l")
+	ta.key("s")
+	if _, ok := a.top().(*SetupScreen); !ok {
+		t.Fatalf("S in the folder list gave %T", a.top())
+	}
+	ta.key("<")
 	// F2 is the main menu too, as on every screen.
 	ta.key("i")
 	ta.key("f2")

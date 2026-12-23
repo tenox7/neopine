@@ -39,6 +39,17 @@ type General struct {
 	Editor        string `toml:"editor"`         // alt editor (^_), default $VISUAL/$EDITOR
 	SignatureFile string `toml:"signature_file"` // default ~/.signature
 	FillColumn    int    `toml:"fill_column"`    // composer wrap column
+	// AutoJustify: the composer lays the paragraph out again as the user
+	// writes in it: words move to the next line and back (default on).
+	// Off: a word that does not fit starts a new line, as in pico, and
+	// ^J justifies.
+	AutoJustify *bool `toml:"auto_justify"`
+	// SpellCheck: the composer marks the words the spell checker of the
+	// computer (aspell, or hunspell) does not know, while the user
+	// writes (default on). SpellLang: the dictionary, as "en_GB" or
+	// "pl"; "" = the checker chooses, from the locale.
+	SpellCheck    *bool  `toml:"spell_check"`
+	SpellLang     string `toml:"spell_lang"`
 	CheckInterval int    `toml:"check_interval"` // seconds between new-mail checks
 	AddressBook   string `toml:"address_book"`   // default ~/.addressbook (Alpine format)
 	SaveDir       string `toml:"save_dir"`       // where attachments go
@@ -115,7 +126,8 @@ type General struct {
 // things on the screen (the modern look). A key is a thing and "_fg" (the
 // text) or "_bg" (behind it): title_fg, select_bg, quote1_fg... The Kolor
 // screen of Setup lists them and writes them. A value is a color name
-// (red, bright-blue, default), a number of the terminal's 256 colors, or
+// (red, bright-blue, default, or a color of the modern look as orange:
+// ui.lookColors), a number of the terminal's 256 colors, or
 // "#rrggbb".
 type ThemeOverride map[string]string
 

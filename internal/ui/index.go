@@ -198,7 +198,9 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return a.replyTo(f, f.UIDAt(f.cur)), true
 	case "f":
 		return a.forward(f, f.UIDAt(f.cur)), true
-	case "v":
+	case "v", "s":
+		// S is the key Pine has for this (Save): a second key for Move.
+		// Setup is S on the other screens.
 		return a.moveTo(f, f.Targets(), true), true
 	case spamKey:
 		return a.reportSpam(f, f.Targets()), true

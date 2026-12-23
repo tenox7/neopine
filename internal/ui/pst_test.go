@@ -212,7 +212,7 @@ func TestPSTFromCommandLine(t *testing.T) {
 	cfg.Accounts = []*config.Account{{Name: "Demo", Type: "demo", Email: "you@neopine.example"}}
 	cfg.Accounts[0].ApplyPreset()
 	a := New(Options{Config: cfg, Caps: ta.a.caps, Mode: "modern", Creds: ta.a.creds, Plugins: ta.a.plugins, Book: ta.a.book, Files: []string{path}})
-	a.webimg, a.noTimers = nil, true
+	a.webimg, a.noTimers, a.spellFind = nil, true, nil
 	if len(a.accounts) != 2 || a.accounts[0].Cfg.Type != "pst" || a.accounts[0].Name() != "old mail" || len(cfg.Accounts) != 1 {
 		t.Fatalf("accounts %d, first %+v; config has %d", len(a.accounts), a.accounts[0].Cfg, len(cfg.Accounts))
 	}

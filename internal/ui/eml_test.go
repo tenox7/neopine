@@ -383,10 +383,11 @@ func TestMessageFile(t *testing.T) {
 		t.Fatal("the file or the index changed")
 	}
 	// It is not an account of Setup, and not mail for the backup.
+	ta.key("m") // S in the index is Move
 	ta.key("s")
 	ta.key("a")
 	if _, ok := a.top().(*AccountsScreen); !ok {
-		t.Fatalf("S A: %T", a.top())
+		t.Fatalf("M S A: %T", a.top())
 	}
 	for _, k := range []string{"d", "enter", "f"} {
 		ta.key(k)

@@ -210,7 +210,7 @@ func TestKolorScreen(t *testing.T) {
 	if p.Info(a) != "Selected line" || !strings.Contains(ta.body(), "Background") || !strings.Contains(ta.body(), "(*)    as the look has it") {
 		t.Fatalf("the color list:\n%s", ta.body())
 	}
-	for range 4 {
+	for i := 0; i < len(p.choices) && p.choices[p.sel[0]].value != "green"; i++ {
 		ta.key("down")
 	}
 	if p.choices[p.sel[0]].value != "green" {
@@ -504,5 +504,119 @@ func TestDividerColors(t *testing.T) {
 	// Kolor lists it.
 	if i := itemIndex(t, "divider"); ColorItems[i-1].Label != "Preview: bar above text" {
 		t.Errorf("label: %q", ColorItems[i-1].Label)
+	}
+}
+
+// TestLookColors: every color the modern look has can be chosen in the
+// picker by a name, so a thing can get the color that another thing has
+// (the status line is orange, and the list of the 16 colors of the
+// terminal has no orange).
+func TestLookColors(t *testing.T) {
+	names := map[string]bool{}
+	byHex := map[string]string{}
+	for _, c := range lookColors {
+		if names[c.name] || byHex[c.hex] != "" || c.where == "" || strings.ContainsAny(c.name, " _") || c.name != strings.ToLower(c.name) {
+			t.Fatalf("look color %+v", c)
+		}
+		names[c.name], byHex[c.hex] = true, c.name
+		got, ok := ParseColor(c.name)
+		if !ok || !sameColor(got, lipgloss.Color(c.hex)) {
+			t.Errorf("ParseColor(%q) = %v, %v", c.name, got, ok)
+		}
+		if _, ok := ParseColor(strings.ToUpper(c.name)); !ok {
+			t.Errorf("ParseColor does not take %q in capital letters", c.name)
+		}
+	}
+	for _, n := range colorNames {
+		if names[n] {
+			t.Errorf("%q is a color of the terminal and of the look", n)
+		}
+	}
+	// Each color of each thing of the modern look has a name.
+	th := NewTheme("modern", config.General{}, nil)
+	named := func(c color.Color) bool {
+		if c == nil {
+			return true
+		}
+		if _, none := c.(lipgloss.NoColor); none {
+			return true
+		}
+		for _, lc := range lookColors {
+			if sameColor(c, lipgloss.Color(lc.hex)) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, it := range ColorItems {
+		st := it.Style(th)
+		if !named(st.GetForeground()) {
+			t.Errorf("%s: the text color %v of the look has no name", it.Key, st.GetForeground())
+		}
+		if !named(st.GetBackground()) {
+			t.Errorf("%s: the background %v of the look has no name", it.Key, st.GetBackground())
+		}
+	}
+	// The picker lists all of them, with a color to show, and the color
+	// goes into the config by its name.
+	choices := colorChoices()
+	listed := map[string]bool{}
+	for _, c := range choices {
+		listed[c.value] = true
+	}
+	for _, c := range lookColors {
+		if !listed[c.name] {
+			t.Errorf("the picker has no line for %q", c.name)
+		}
+	}
+	for _, n := range colorNames {
+		if !listed[n] {
+			t.Errorf("the picker has no line for %q", n)
+		}
+	}
+}
+
+// TestPickLookColor: the selected line gets the orange of the status
+// line, by its name; a config that has the number of that color shows
+// the same line of the picker.
+func TestPickLookColor(t *testing.T) {
+	ta := newTestApp(t, "")
+	a := ta.a
+	var item ColorItem
+	for _, it := range ColorItems {
+		if it.Key == "select" {
+			item = it
+		}
+	}
+	p := newColorPicker(a, item)
+	a.Push(p)
+	orange := -1
+	for i, c := range p.choices {
+		if c.value == "orange" {
+			orange = i
+		}
+	}
+	if orange < 0 {
+		t.Fatal("no orange in the picker")
+	}
+	ta.key("tab") // the background
+	for p.sel[1] < orange {
+		ta.key("down")
+	}
+	ta.key("enter")
+	if got := a.cfg.Theme["select_bg"]; got != "orange" {
+		t.Fatalf("select_bg = %q", got)
+	}
+	want, _ := ParseColor("orange")
+	if !sameColor(a.th.Selected.GetBackground(), want) || !sameColor(a.th.Status.GetBackground(), want) {
+		t.Fatalf("the selected line has the background %v, the status line %v", a.th.Selected.GetBackground(), a.th.Status.GetBackground())
+	}
+	view := ansi.Strip(strings.Join(p.View(a, 100, 40), "\n"))
+	if !strings.Contains(view, "orange: status, flagged") || !strings.Contains(view, "(*)") {
+		t.Fatalf("the picker:\n%s", view)
+	}
+	a.cfg.Theme["select_bg"] = "#E0AF68"
+	if got := p.current(a, 1); got != orange {
+		t.Fatalf("the number of the color is line %d of the picker, want %d", got, orange)
 	}
 }

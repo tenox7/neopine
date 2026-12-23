@@ -24,6 +24,16 @@ type Editor struct {
 	height  int
 	cut     []string
 	lastCut bool
+	// Auto justify (flow.go). soft[i]: the editor made the line end
+	// after line i, when a word did not fit; the lines i and i+1 are one
+	// paragraph that flows. It is as long as lines.
+	flow        bool
+	soft        []bool
+	cutSoft     []bool // the line ends of the cut lines
+	cutHeadSoft bool   // the first cut line was joined to the line before it
+	// bad: the words the spell checker does not know (spell.go). The
+	// lines of the user's own text show them marked.
+	bad map[string]bool
 }
 
 // NewEditor makes an editor holding text.
@@ -40,7 +50,21 @@ func (e *Editor) SetValue(text string) {
 	for _, l := range strings.Split(text, "\n") {
 		e.lines = append(e.lines, []rune(expandTabs(l)))
 	}
+	e.soft = make([]bool, len(e.lines)) // every line end is one of the user
 	e.row, e.col, e.top = 0, 0, 0
+}
+
+// SetEdited replaces the text by what another program made of it (the
+// spell checker, the user's editor). With the same count of lines, the
+// paragraphs that flowed still do: a spell checker changes words, not
+// lines.
+func (e *Editor) SetEdited(text string) {
+	old := e.soft
+	e.SetValue(text)
+	if len(old) == len(e.soft) {
+		copy(e.soft, old)
+		e.checkSoft()
+	}
 }
 
 func expandTabs(s string) string {
@@ -99,18 +123,29 @@ func (e *Editor) Insert(s string) {
 			e.lines[e.row] = line
 			e.col++
 		}
-		if typing { // wrap like pico while typing, not when pasting
+		// While typing, not when pasting: pasted lines stay as they are.
+		// With auto justify the paragraph is laid out again; else, and
+		// in quoted text, the line wraps as in pico.
+		if typing && !e.reflow() {
 			e.wrap()
 		}
 	}
 	e.goalX = runesWidth(e.lines[e.row][:e.col])
 }
 
+// newline cuts the line at the cursor: a line end of the user.
 func (e *Editor) newline() {
+	e.fixSoft()
 	line := e.lines[e.row]
+	head := line[:e.col:e.col]
 	rest := append([]rune{}, line[e.col:]...)
-	e.lines[e.row] = line[:e.col]
-	e.lines = append(e.lines[:e.row+1], append([][]rune{rest}, e.lines[e.row+1:]...)...)
+	joined := e.soft[e.row] && len(rest) > 0 // an empty line is joined to nothing
+	if e.col == 0 && e.row > 0 {
+		// An empty line comes before this one: the paragraph above
+		// ends there.
+		e.soft[e.row-1] = false
+	}
+	e.splice(e.row, e.row+1, [][]rune{head, rest}, []bool{false, joined})
 	e.row++
 	e.col = 0
 }
@@ -141,8 +176,8 @@ func (e *Editor) wrap() {
 	}
 	head := append([]rune{}, line[:brk]...)
 	tail := append([]rune{}, line[brk+1:]...)
-	e.lines[e.row] = head
-	e.lines = append(e.lines[:e.row+1], append([][]rune{tail}, e.lines[e.row+1:]...)...)
+	e.fixSoft()
+	e.splice(e.row, e.row+1, [][]rune{head, tail}, []bool{false, e.soft[e.row]})
 	if e.col > brk {
 		e.row++
 		e.col -= brk + 1
@@ -193,27 +228,36 @@ func (e *Editor) HandleKey(m tea.KeyPressMsg) bool {
 		e.col = len(e.lines[e.row])
 	case "enter":
 		e.newline()
+		e.reflowJoined() // the rest of the paragraph can move up
 	case "backspace", "ctrl+h":
+		e.fixSoft()
 		switch {
 		case e.col > 0:
 			l := e.lines[e.row]
 			e.lines[e.row] = append(l[:e.col-1], l[e.col:]...)
 			e.col--
+			e.reflowJoined()
 		case e.row > 0:
+			// The two lines become one. After a soft line end this
+			// takes away the space the line end stands for.
 			prev := e.lines[e.row-1]
 			e.col = len(prev)
-			e.lines[e.row-1] = append(prev, e.lines[e.row]...)
-			e.lines = append(e.lines[:e.row], e.lines[e.row+1:]...)
+			joined := append(prev[:len(prev):len(prev)], e.lines[e.row]...)
+			e.splice(e.row-1, e.row+1, [][]rune{joined}, []bool{e.soft[e.row]})
 			e.row--
+			e.reflow()
 		}
 	case "delete", "ctrl+d":
+		e.fixSoft()
 		l := e.lines[e.row]
 		switch {
 		case e.col < len(l):
 			e.lines[e.row] = append(l[:e.col], l[e.col+1:]...)
+			e.reflowJoined()
 		case e.row < len(e.lines)-1:
-			e.lines[e.row] = append(l, e.lines[e.row+1]...)
-			e.lines = append(e.lines[:e.row+1], e.lines[e.row+2:]...)
+			joined := append(l[:len(l):len(l)], e.lines[e.row+1]...)
+			e.splice(e.row, e.row+2, [][]rune{joined}, []bool{e.soft[e.row+1]})
+			e.reflow()
 		}
 	case "ctrl+k":
 		e.cutLine()
@@ -238,21 +282,30 @@ func (e *Editor) HandleKey(m tea.KeyPressMsg) bool {
 
 // cutLine is pico's ^K: cut the whole line; consecutive cuts collect.
 func (e *Editor) cutLine() {
+	e.fixSoft()
 	if !e.lastCut {
-		e.cut = nil
+		e.cut, e.cutSoft = nil, nil
+		e.cutHeadSoft = e.row > 0 && e.soft[e.row-1]
 	}
 	e.lastCut = true
 	e.cut = append(e.cut, string(e.lines[e.row]))
+	e.cutSoft = append(e.cutSoft, e.soft[e.row])
 	if len(e.lines) == 1 {
 		e.lines[0] = nil
 		e.col = 0
 		return
 	}
-	e.lines = append(e.lines[:e.row], e.lines[e.row+1:]...)
+	if e.row > 0 {
+		// The line before is joined to the line after only when the
+		// cut line was joined to both.
+		e.soft[e.row-1] = e.soft[e.row-1] && e.soft[e.row]
+	}
+	e.splice(e.row, e.row+1, nil, nil)
 	if e.row >= len(e.lines) {
 		e.row = len(e.lines) - 1
 	}
 	e.col = 0
+	e.reflowJoined() // the paragraph closes over the cut line
 }
 
 // uncut is pico's ^U: paste the cut lines above the cursor line.
@@ -260,11 +313,23 @@ func (e *Editor) uncut() {
 	if len(e.cut) == 0 {
 		return
 	}
-	ins := make([][]rune, len(e.cut))
+	e.fixSoft()
+	ins, soft := make([][]rune, len(e.cut)), make([]bool, len(e.cut))
 	for i, l := range e.cut {
 		ins[i] = []rune(l)
 	}
-	e.lines = append(e.lines[:e.row], append(ins, e.lines[e.row:]...)...)
+	if len(e.cutSoft) == len(soft) {
+		copy(soft, e.cutSoft)
+	}
+	// The lines go between two lines. They are joined to them only
+	// where they were joined to their old neighbors, and these two are
+	// joined now: so ^K and then ^U at the same place changes nothing.
+	inside := e.row > 0 && e.soft[e.row-1]
+	if e.row > 0 {
+		e.soft[e.row-1] = inside && e.cutHeadSoft
+	}
+	soft[len(soft)-1] = inside && soft[len(soft)-1]
+	e.splice(e.row, e.row, ins, soft)
 	e.row += len(ins)
 	e.col = 0
 }
@@ -305,11 +370,14 @@ func (e *Editor) Justify() {
 		words = append(words, strings.Fields(l)...)
 	}
 	filled := msg.Fill(words, prefix, e.fill)
-	newLines := make([][]rune, len(filled))
+	newLines, soft := make([][]rune, len(filled)), make([]bool, len(filled))
 	for i, l := range filled {
 		newLines[i] = []rune(l)
+		// The lines are one paragraph now, and it flows from here on.
+		// Not with a prefix: a new layout would not put it back.
+		soft[i] = e.flow && prefix == "" && i < len(filled)-1
 	}
-	e.lines = append(e.lines[:start], append(newLines, e.lines[end+1:]...)...)
+	e.splice(start, end+1, newLines, soft)
 	e.row = start + len(newLines) - 1
 	e.col = len(e.lines[e.row])
 }
@@ -432,11 +500,18 @@ func (e *Editor) Render(th *Theme, w, h int) ([]string, int, int) {
 	}
 	e.top = max(0, min(e.top, max(0, len(lay)-1)))
 	out := make([]string, 0, h)
+	var skip []bool
+	if len(e.bad) > 0 {
+		skip = spellSkip(e.lines)
+	}
 	for i := e.top; i < min(len(lay), e.top+h); i++ {
 		v := lay[i]
-		text := th.T(string(e.lines[v.row][v.start:v.end]))
-		if q := msg.QuoteDepth(string(e.lines[v.row])); q > 0 {
-			text = th.QuoteStyle(q).Render(text)
+		line := e.lines[v.row]
+		var text string
+		if q := msg.QuoteDepth(string(line)); q > 0 {
+			text = th.QuoteStyle(q).Render(th.T(string(line[v.start:v.end])))
+		} else {
+			text = markSpans(th, line, v.start, v.end, e.misspelled(v.row, skip))
 		}
 		out = append(out, text)
 	}

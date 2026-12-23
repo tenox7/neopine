@@ -72,7 +72,12 @@ type ComposeScreen struct {
 	saveKey    string      // what was saved last
 	bodyY      int         // first row of the body text
 	curX, curY int
+	sp         spellState // the spell check of the text (spell.go)
 }
+
+// Fetch runs after every update: new words of the text wait for the
+// spell checker.
+func (s *ComposeScreen) Fetch(a *App) tea.Cmd { return s.spellLater(a) }
 
 // Compose opens the composer with a draft.
 func (a *App) Compose(d *msg.Draft, reply *replyInfo) tea.Cmd {
@@ -113,6 +118,7 @@ func (a *App) Compose(d *msg.Draft, reply *replyInfo) tea.Cmd {
 		}
 	}
 	s.body = NewEditor(body, a.cfg.General.FillColumn)
+	s.body.flow = config.Bool(a.cfg.General.AutoJustify, true)
 	if len(d.To) > 0 {
 		s.focus = len(s.visible()) // the body
 	} else {
@@ -649,6 +655,16 @@ func (s *ComposeScreen) Update(a *App, m tea.Msg) tea.Cmd {
 		}
 		s.autosave(a)
 		return s.autosaveTick(a)
+	case spellTickMsg:
+		if m.s != s || m.seq != s.sp.seq || s.dropped(a) {
+			return nil
+		}
+		return s.spellCheck(a)
+	case spellDoneMsg:
+		if m.s == s {
+			s.spellDone(a, m)
+		}
+		return nil
 	case postponedMsg:
 		if m.s != s {
 			return nil
@@ -680,7 +696,8 @@ func (s *ComposeScreen) Update(a *App, m tea.Msg) tea.Cmd {
 			a.Error("Editor: %v", m.err)
 			return nil
 		}
-		s.body.SetValue(strings.TrimRight(m.text, "\n"))
+		s.body.SetEdited(strings.TrimRight(m.text, "\n"))
+		s.spellReset() // ^T can teach the checker words
 		s.focus = len(s.visible())
 		a.Status("Text from the editor")
 	}

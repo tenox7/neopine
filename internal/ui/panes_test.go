@@ -262,6 +262,15 @@ func TestFolderPaneMainMenu(t *testing.T) {
 	if !menu {
 		t.Error("the key menu of the pane has no M Main Menu")
 	}
+	// V and S move messages: in the pane they are refused, and nothing
+	// is asked. S does not open Setup from the index.
+	for _, k := range []string{"v", "s"} {
+		a.status, a.statusErr = "", false
+		ta.key(k)
+		if a.top() != Screen(s) || a.prompt != nil || !a.statusErr || !strings.Contains(a.status, "is for messages") {
+			t.Fatalf("%s in the folder pane: %T, prompt %v, status %q", k, a.top(), a.prompt != nil, a.status)
+		}
+	}
 	ta.key("m")
 	if _, ok := a.top().(*MainMenu); !ok || a.prompt != nil {
 		t.Fatalf("M in the folder pane gave %T, prompt %v", a.top(), a.prompt != nil)

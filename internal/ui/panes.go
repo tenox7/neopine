@@ -531,8 +531,8 @@ func (s *IndexScreen) folderKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		s.toggleFolders(a)
 	case "~":
 		s.toggleSide(a)
-	case "q", "ctrl+c", "?", "ctrl+g", "f1", "m", "f2", "l", "f3", "c", "a", "s":
-		return nil, false // the commands of every screen
+	case "q", "ctrl+c", "?", "ctrl+g", "f1", "m", "f2", "l", "f3", "c", "a":
+		return nil, false // the commands of every screen (not S: in the index it is Move, as V)
 	default:
 		if len(k) == 1 || strings.HasPrefix(k, "ctrl+") {
 			a.Error("Command %q is for messages: Tab goes back to them. L has the commands for folders", k)

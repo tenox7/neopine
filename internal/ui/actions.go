@@ -245,7 +245,9 @@ func (a *App) resumeDraft(f *Folder, uid mail.UID) tea.Cmd {
 		cmd := a.op("", false, func(ctx context.Context) error {
 			return ac.Store.SetFlags(ctx, name, []mail.UID{uid}, []mail.Flag{mail.FlagDeleted}, true)
 		})
-		return tea.Batch(cmd, a.Compose(d, reply))
+		open := a.Compose(d, reply)
+		a.restoreFlow(c.parsed)
+		return tea.Batch(cmd, open)
 	})
 }
 

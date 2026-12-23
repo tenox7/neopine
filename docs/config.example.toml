@@ -24,6 +24,9 @@ list_width = 0              # columns of the list of messages with the preview a
 list_rows = 0               # rows of the list of messages with the preview below it. 0 = NeoPine chooses
 name_width = 0              # columns of the sender's name in the index. 0 = NeoPine chooses (at most 20). The ( and ) keys and the mouse change it
 fill_column = 72
+auto_justify = true         # the composer lays the paragraph out again as you write in it. false: as pico, ^J justifies
+spell_check = true          # the composer marks misspelled words while you write. It needs aspell or hunspell on this computer
+spell_lang = ""             # the dictionary, as "en_GB" or "pl". "" = the spell checker chooses, from the locale
 check_interval = 120        # seconds
 # What D (delete) does. Nothing is removed for good without a question.
 #   trash  = move to the Trash folder (default). In Trash, D marks; X removes.
@@ -62,6 +65,8 @@ cache = true                # keep IMAP mail on disk: fast start, offline readin
 # quote1_fg = "green"         # quoted text: quote1 to quote4
 # unseen_fg = "bright-white"  # index: unseen, normal, flagged, deleted, accent
 # Others: key, key_label, status, prompt, error, signature, section, rule, menu_key, menu_text, dim
+# Color names of the modern look: orange, lime, sky, light-blue, purple, pink, crimson, dark-blue,
+# indigo, night, ink, lavender, silver, slate, dark-slate, pure-white
 
 # Easier: S, A in NeoPine. Give the email address; NeoPine finds the servers and
 # asks you to confirm the Sent, Drafts and Trash folders.

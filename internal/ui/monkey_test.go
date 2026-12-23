@@ -19,6 +19,7 @@ import (
 
 	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
+	"github.com/tenox7/neopine/internal/spell"
 )
 
 // TestMonkey presses random keys, pastes random text, clicks and resizes
@@ -153,6 +154,7 @@ func (m *monkeyRun) start(general string) {
 		m.ta = newTestAppWith(m.t, general+"\nexpunge_on_quit = \"ask\"\nempty_trash_on_quit = \"ask\"\n",
 			"type = \"demo\"\nemail = \"you@neopine.example\"\n", 100*time.Millisecond)
 		m.ta.a.noTimers = true
+		m.ta.a.spellFind = monkeySpell
 		return
 	}
 	cfg := m.ta.a.cfg
@@ -164,6 +166,7 @@ func (m *monkeyRun) start(general string) {
 	a := New(Options{Config: cfg, Caps: old.a.caps, Mode: "modern", Creds: old.a.creds, Plugins: old.a.plugins, Book: old.a.book, Files: m.files})
 	a.purgeSync, a.noTimers = true, true
 	a.webimg = nil // no test asks the web for pictures
+	a.spellFind = monkeySpell
 	m.ta = &testApp{t: m.t, a: a, wait: old.wait}
 	a.open = m.ta.openOther  // no test starts a browser or a viewer
 	if len(a.accounts) > 0 { // the setup screen can remove the account
@@ -192,6 +195,29 @@ var (
 		tea.KeyLeft, tea.KeyRight, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeySpace, tea.KeyInsert}
 )
 
+// monkeySpell is the spell checker of the monkey. It starts no program,
+// and it does not know the words with an even count of characters.
+func monkeySpell(string) (spellFunc, error) {
+	return func(_ context.Context, text string) ([]string, error) {
+		var bad []string
+		for _, line := range strings.Split(text, "\n") {
+			l := []rune(line)
+			for _, sp := range spell.Words(l) {
+				if (sp.End-sp.Start)%2 == 0 {
+					bad = append(bad, string(l[sp.Start:sp.End]))
+				}
+			}
+		}
+		return bad, nil
+	}, nil
+}
+
+// composer returns the composer when it is the top screen, or nil.
+func (m *monkeyRun) composer() *ComposeScreen {
+	s, _ := m.ta.a.top().(*ComposeScreen)
+	return s
+}
+
 // preview returns the preview pane on the screen, or nil.
 func (m *monkeyRun) preview() *ViewerScreen {
 	if s, ok := m.ta.a.top().(*IndexScreen); ok {
@@ -211,6 +237,11 @@ func (m *monkeyRun) event() {
 		msg = moveTickMsg{seq: m.ta.a.moveSeq - r.IntN(2)}
 	case m.undo && len(m.ta.a.moves) > 0 && r.IntN(4) == 0:
 		msg = tea.KeyPressMsg{Code: 'u', Text: "u"}
+	case m.composer() != nil && r.IntN(8) == 0:
+		// The text of the composer rested (the timer of the spell
+		// check). Or an old timer fires.
+		s := m.composer()
+		msg = spellTickMsg{s, s.sp.seq - r.IntN(2)}
 	case m.preview() != nil && r.IntN(10) == 0:
 		// The message stayed in the preview pane (the timer of 2
 		// seconds): it is marked as read and its pictures load. Or an

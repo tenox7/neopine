@@ -34,6 +34,7 @@ type Theme struct {
 	Quote                            []lipgloss.Style
 	Link, Signature, Rule, Section   lipgloss.Style
 	Button                           lipgloss.Style // a link the mail draws as a button
+	Misspelled                       lipgloss.Style // a word the spell checker does not know (composer)
 	MenuKey, MenuText                lipgloss.Style
 
 	Border lipgloss.Border
@@ -110,6 +111,7 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 		}
 		t.Link = s().Foreground(lipgloss.Color("#7aa2f7")).Underline(true)
 		t.Button = s().Foreground(lipgloss.Color("#1a1b26")).Background(accent).Bold(true)
+		t.Misspelled = s().Foreground(lipgloss.Color("#f7768e")).Underline(true)
 		t.Signature = s().Foreground(lipgloss.Color("#737aa2"))
 		t.Rule = s().Foreground(lipgloss.Color("#3b4261"))
 		t.Section = s().Foreground(accent).Bold(true)
@@ -138,6 +140,7 @@ func NewTheme(mode string, g config.General, ov config.ThemeOverride) *Theme {
 		t.Quote = []lipgloss.Style{s()}
 		t.Link = s().Underline(true)
 		t.Button = rev.Bold(true)
+		t.Misspelled = s().Underline(true)
 		t.Signature = s()
 		t.Rule = s()
 		t.Section = s().Bold(true)
@@ -196,6 +199,7 @@ var ColorItems = []ColorItem{
 	{"link", "Message: links", "https://example.org/page", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Link} }},
 	{"button", "Message: buttons", " Sign in ", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Button} }},
 	{"signature", "Message: signature", "-- Ada", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Signature} }},
+	{"misspelled", "Composer: misspelled words", "recieve", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Misspelled} }},
 	{"section", "Section titles", "Parts/Attachments", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Section} }},
 	{"rule", "Lines and frames", "------------------", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.Rule} }},
 	{"menu_key", "Menus: letters", "C", true, func(t *Theme) []*lipgloss.Style { return []*lipgloss.Style{&t.MenuKey} }},
@@ -223,9 +227,44 @@ var colorNames = []string{
 	"gray", "bright-red", "bright-green", "bright-yellow", "bright-blue", "bright-magenta", "bright-cyan", "bright-white",
 }
 
+// lookColors are the colors of the modern look, by name. They are none
+// of the 16 of the terminal, so without these names a thing could not
+// get the color that another thing has (the orange of the status line).
+// The picker of SETUP KOLOR lists them, and says where the look uses
+// each one. Every color of the modern look is here (TestLookColors).
+var lookColors = []struct{ name, hex, where string }{
+	{"orange", "#e0af68", "status, flagged"},
+	{"lime", "#9ece6a", "questions, quotes"},
+	{"sky", "#7dcfff", "header names"},
+	{"light-blue", "#7aa2f7", "keys, links"},
+	{"purple", "#bb9af7", "third quote"},
+	{"pink", "#f7768e", "misspelled"},
+	{"crimson", "#db4b4b", "errors"},
+	{"dark-blue", "#3d59a1", "title bar"},
+	{"indigo", "#364a82", "selected line"},
+	{"night", "#292e42", "other pane"},
+	{"ink", "#1a1b26", "text on bars"},
+	{"lavender", "#c0caf5", "new mail"},
+	{"silver", "#a9b1d6", "key menu"},
+	{"slate", "#737aa2", "less important"},
+	{"dark-slate", "#3b4261", "lines"},
+	{"pure-white", "#ffffff", "title text"},
+}
+
+// allColorNames gives every name ParseColor knows, as the picker lists
+// them.
+func allColorNames() []string {
+	var out []string
+	for _, c := range lookColors {
+		out = append(out, c.name)
+	}
+	return append(out, colorNames...)
+}
+
 // ParseColor reads a color as the config has it: a name (red,
-// bright-blue, gray; default = the terminal's own color), a number of the
-// terminal's 256 colors, "#rrggbb" or "#rgb". ok = false: not a color.
+// bright-blue, gray, or a color of the modern look as orange; default =
+// the terminal's own color), a number of the terminal's 256 colors,
+// "#rrggbb" or "#rgb". ok = false: not a color.
 func ParseColor(s string) (c color.Color, ok bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch {
@@ -237,6 +276,11 @@ func ParseColor(s string) (c color.Color, ok bool) {
 	for i, name := range colorNames {
 		if s == name {
 			return lipgloss.Color(strconv.Itoa(i)), true
+		}
+	}
+	for _, lc := range lookColors {
+		if s == lc.name {
+			return lipgloss.Color(lc.hex), true
 		}
 	}
 	if strings.HasPrefix(s, "#") {

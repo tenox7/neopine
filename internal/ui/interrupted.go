@@ -28,11 +28,14 @@ import (
 const autosaveEvery = 5 * time.Second
 
 // Headers only in NeoPine's own copies (interrupted and postponed
-// messages), never sent: Bcc, which Build leaves out, and the message
-// the draft answers or forwards, so that sending it later still flags it.
+// messages), never sent: Bcc, which Build leaves out, the message the
+// draft answers or forwards, so that sending it later still flags it,
+// and the line ends the editor made, so that the paragraphs still flow
+// when the draft is opened again (Editor.FlowMark).
 const (
 	bccHeader   = "X-Neopine-Bcc"
 	replyHeader = "X-Neopine-Reply"
+	flowHeader  = "X-Neopine-Flow"
 )
 
 // localHeaders adds bccHeader and replyHeader to a draft.
@@ -53,7 +56,20 @@ func (s *ComposeScreen) localHeaders(d *msg.Draft) {
 			"account": r.acct.Name(), "folder": r.folder,
 			"uid": strconv.FormatUint(uint64(r.uid), 10), "msgid": r.msgID})
 	}
+	if mark := s.body.FlowMark(); mark != "" {
+		h[flowHeader] = mark
+	}
 	d.Headers = h
+}
+
+// restoreFlow gives the composer that just opened the line ends the
+// editor made before the message was saved (flowHeader).
+func (a *App) restoreFlow(p *msg.Parsed) {
+	if s, ok := a.top().(*ComposeScreen); ok {
+		if mark, _ := p.Header.Text(flowHeader); mark != "" {
+			s.body.SetFlowMark(mark)
+		}
+	}
 }
 
 // replyFrom reads replyHeader back; nil when there is none or its
@@ -205,6 +221,7 @@ func (a *App) resumeInterrupted(path string) tea.Cmd {
 		return nil
 	}
 	cmd := a.Compose(draftFrom(p), a.replyFrom(p))
+	a.restoreFlow(p)
 	if s, ok := a.top().(*ComposeScreen); ok {
 		s.saveID = strings.TrimSuffix(filepath.Base(path), ".eml")
 		s.saveKey = ""

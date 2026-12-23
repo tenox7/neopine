@@ -135,6 +135,16 @@ type App struct {
 
 	purgeSync bool // tests: purge works before its command returns
 	noTimers  bool // tests: no status or check ticks, so the helper can wait for slow commands
+
+	// The spell checker of the composer (spell.go). spellFind looks for
+	// it; nil = no spell check (tests).
+	spellFind   func(lang string) (spellFunc, error)
+	spellFn     spellFunc
+	spellLang   string // the dictionary spellFn was looked for with
+	spellLooked bool
+	spellOff    bool   // it failed: no more tries with this dictionary
+	spellWhy    string // the error of the failure
+	spellTold   bool   // the status line showed it once
 }
 
 // New builds the app.
@@ -151,6 +161,7 @@ func New(o Options) *App {
 	a.imgZoom = o.Config.General.ImageZoom
 	a.open = osopen.Open
 	a.webimg = webimage.New()
+	a.spellFind = findSpell
 	if os.Getenv("NEOPINE_TEST_LOCAL_IMAGES") != "" {
 		a.webimg.AllowLocal = true // tests by hand with a picture server on this computer
 	}

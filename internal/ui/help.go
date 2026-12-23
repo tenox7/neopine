@@ -15,6 +15,8 @@ commands of the screen; O shows more.  Commands are not case sensitive.
   L         folder list          I   message index     C   compose
   A         address book         S   setup             <   back
   ^L        redraw the screen
+In the message index and the message text, S moves a message to a
+folder, as V does (it is Pine's key for that).  Setup is M, S there.
 
 The mouse: click a message or a folder to select it, click again (or
 double-click) to open it, click a key in the menu to run it, scroll with
@@ -44,7 +46,12 @@ letter, with the arrow keys and Return, or with the mouse.
 
 NeoPine opens the INBOX of the first account when it starts; the title bar
 shows the open folder.  The lines below the menu show each account and
-whether it is connected.`
+whether it is connected.
+
+"Spell check is off" at the bottom: the composer cannot mark misspelled
+words.  It uses the spell checker of this computer, aspell (or
+hunspell), and found none: install one.  Or the checker failed: the
+line says why.  Setup, C: spell-check = false takes the line away.`
 
 const helpBackup = `HELP FOR BACKUP
 
@@ -107,7 +114,7 @@ Viewing:  Return or > opens; a double click opens
 Acting:   D delete (moves to Trash; see Setup > Accounts > F)
           U undo the last D, V or !; on a message marked D: undelete
           X expunge (asks, then removes marked mail for good)
-          R reply     F forward     V move to another folder
+          R reply     F forward     V move to another folder (also S)
           ! report spam: the mail goes to the Junk folder
           * flag      E export to a file    | pipe to a command
           ^T mark as unread; on an unread message: as read (also Alt+U)
@@ -199,7 +206,7 @@ const helpViewer = `HELP FOR THE MESSAGE TEXT
 
 Moving:   arrows scroll, Space and - page, Home/End, the mouse wheel
           N and P go to the next and previous message
-Acting:   R reply   F forward   D delete   V move   * flag
+Acting:   R reply   F forward   D delete   V move (also S)   * flag
           ! report spam (to Junk; in the Junk folder: not spam, to INBOX)
           U undo the last D, V or ! (it shows the message again)
           E export  | pipe      T take address      W search the text
@@ -317,11 +324,30 @@ The header:  Tab or Return goes to the next field, the arrows move.
                 dropped file starts a new message.
 
 The text is a small pico.  It wraps as you type at the fill column.
+Auto justify: the paragraph you write in is laid out again at each
+  change, as in a word processor.  A word that does not fit goes to the
+  next line, and the lines after it follow; text you remove pulls
+  words back up.  Only the line ends that NeoPine made are moved.  A
+  line you ended with Return stays a line of its own, so paragraphs,
+  lists and the signature are never joined.  Quoted text and pasted
+  lines do not change until you write in them.  ^J justifies a
+  paragraph that does not flow (to the next empty line); it flows from
+  then on.  Setup, C: auto-justify turns it off.
   ^A ^E    start, end of line        ^Y ^V    previous, next page
   ^K       cut the line (repeat to cut more)   ^U   paste what was cut
   ^J       justify the paragraph     ^W       search
-  ^R       insert a file             ^T       spell check (aspell...)
+  ^R       insert a file             ^T       correct the spelling
   ^_       edit the text in your editor ($VISUAL, $EDITOR)
+
+Spelling: a word the spell checker does not know is marked while you
+  write.  Nothing is pressed for it.  NeoPine uses the checker of this
+  computer: aspell, or hunspell.  With none, no word is marked, and
+  the main menu says so.
+  Quoted text, the signature and a forwarded message are not checked.
+  ^T opens the checker itself: it goes from word to word, proposes
+  corrections and can add a word to your own word list.
+  Setup, C: spell-check turns the marks off, spell-lang is the
+  dictionary.  Setup, K has the color (Composer: misspelled words).
 
   ^X  send     ^O  postpone (to the Drafts folder)     ^C  cancel
 
@@ -378,6 +404,10 @@ Return selects).  The sample at the top shows the result at once.
   as the look has it        no color of your own
   the terminal's own color  the color your terminal uses for text, or
                             for its background
+  orange ... pure-white     the colors of the modern look, with the
+                            thing that has each one.  So a thing can
+                            get the color of another thing: the orange
+                            of the status line, the blue of the title.
   black ... bright-white    the 16 colors every color terminal has.
                             The terminal decides how they look.
   other                     a number from 0 to 255 (the terminal's 256

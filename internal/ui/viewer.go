@@ -309,8 +309,8 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		return a.replyTo(s.f, s.uid), true
 	case "f":
 		return a.forward(s.f, s.uid), true
-	case "v":
-		return a.moveTo(s.f, []mail.UID{s.uid}, true), true
+	case "v", "s":
+		return a.moveTo(s.f, []mail.UID{s.uid}, true), true // S: as in the index
 	case spamKey:
 		i := s.f.indexOf(s.uid)
 		next := s.f.UIDAt(i + 1)

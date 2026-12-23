@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/tenox7/neopine/internal/msg"
 )
@@ -139,9 +140,16 @@ func (s *MainMenu) View(a *App, w, h int) []string {
 		lines = append(lines, row)
 	}
 	lines = append(lines, "", "")
+	// The last lines: a warning when the composer cannot check
+	// spelling, then the foot.
+	note := a.spellNote()
+	last := h - 2
+	if note != "" {
+		last--
+	}
 	// Account status, below the menu.
 	for _, ac := range a.accounts {
-		if len(lines) >= h-2 {
+		if len(lines) >= last {
 			break
 		}
 		st := "connected"
@@ -160,15 +168,28 @@ func (s *MainMenu) View(a *App, w, h int) []string {
 		line := fmt.Sprintf("%s%s <%s> (%s): %s", icon, ac.Name(), ac.where(), ac.Cfg.Type, st)
 		lines = append(lines, strings.Repeat(" ", indent)+th.Dim.Render(msg.Truncate(th.T(line), w-indent, th.Icons.More)))
 	}
-	for len(lines) < h-2 {
+	for len(lines) < last {
 		lines = append(lines, "")
+	}
+	for note != "" && len(lines) > last && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1] // a small screen: the warning takes an empty line
+	}
+	if note != "" {
+		lines = append(lines, middle(th.Bold, msg.Truncate(th.T(note), w-2, th.Icons.More), w))
 	}
 	foot := "NeoPine — a tribute to Pine and Alpine (University of Washington, Eduardo Chappa)."
 	if msg.Width(foot) > w-4 {
 		foot = "NeoPine — a tribute to Pine and Alpine."
 	}
-	lines = append(lines, centered(th.Dim.Render(msg.Truncate(th.T(foot), w-2, th.Icons.More)), w))
+	lines = append(lines, middle(th.Dim, msg.Truncate(th.T(foot), w-2, th.Icons.More), w))
 	return lines
 }
 
 func (s *MainMenu) Help() string { return helpMain }
+
+// middle puts a text in a style in the middle of a line of w cells. The
+// place comes from the text alone: the color codes of the style have no
+// width on the screen.
+func middle(st lipgloss.Style, text string, w int) string {
+	return strings.Repeat(" ", max(0, (w-msg.Width(text))/2)) + st.Render(text)
+}

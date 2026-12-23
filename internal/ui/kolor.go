@@ -249,8 +249,14 @@ type colorChoice struct {
 // customChoice is the last line: a color the user types.
 const customChoice = "other"
 
+// colorChoices are the lines of the picker: the colors of the modern
+// look first (a thing can get the color another thing has), then the 16
+// of the terminal.
 func colorChoices() []colorChoice {
 	out := []colorChoice{{"", "as the look has it"}, {"default", "the terminal's own color"}}
+	for _, c := range lookColors {
+		out = append(out, colorChoice{c.name, c.name + ": " + c.where})
+	}
 	for _, name := range colorNames {
 		out = append(out, colorChoice{name, name})
 	}
@@ -288,6 +294,11 @@ func (s *ColorPicker) current(a *App, col int) int {
 	v := strings.ToLower(strings.TrimSpace(a.cfg.Theme[s.key(col)]))
 	if n, err := strconv.Atoi(v); err == nil && n >= 0 && n < len(colorNames) {
 		v = colorNames[n]
+	}
+	for _, lc := range lookColors {
+		if v == lc.hex {
+			v = lc.name // the config has the number of a color with a name
+		}
 	}
 	for i, c := range s.choices {
 		if c.value == v {
@@ -335,7 +346,7 @@ func (s *ColorPicker) pick(a *App) tea.Cmd {
 		s.sel[s.col] = s.current(a, s.col)
 		return nil
 	})
-	p.Note = "A number from 0 to 255 (the terminal's colors), #rrggbb (as #ff8800), or a name: " + strings.Join(colorNames, ", ")
+	p.Note = "A number from 0 to 255 (the terminal's colors), #rrggbb (as #ff8800), or a name: " + strings.Join(allColorNames(), ", ")
 	return nil
 }
 
