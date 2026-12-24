@@ -23,12 +23,11 @@ builds:
       post:
         - cmd: sh tools/macsign.sh {{ .Os }} "{{ .Path }}"
           output: true
-    # aix and plan9 are in the build "ports" below.
+    # aix and plan9 are in the build "ports" below, linux amd64 and arm64
+    # in the build "linux".
     targets:
       - darwin_arm64
       - darwin_amd64
-      - linux_amd64
-      - linux_arm64
       - linux_arm_6
       - linux_arm_7
       - linux_386
@@ -55,6 +54,20 @@ builds:
       - solaris_amd64
       - illumos_amd64
 
+  # Linux on amd64 and arm64: the same programs, in a build of their own,
+  # because the packages (nfpms below) are made of every program of a build.
+  - id: linux
+    main: ./cmd/neopine
+    binary: neopine
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags: *ldflags
+    targets:
+      - linux_amd64
+      - linux_arm64
+
   # aix and plan9. The terminal and database libraries (Bubble Tea, bbolt) do not
   # build for them yet: ports.mod is go.mod with forks of these libraries that do.
   # go.mod itself has no replace line, so "go run ...@latest" works.
@@ -78,6 +91,47 @@ builds:
 archives:
   - formats: [binary]
     name_template: "{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}"
+
+# Linux packages of the amd64 and arm64 programs: .deb (Debian, Ubuntu),
+# .rpm (Fedora, RHEL, openSUSE), .apk (Alpine), .pkg.tar.zst (Arch).
+# Only the program and the license, in /usr. Not signed.
+nfpms:
+  - ids: [linux]
+    package_name: neopine
+    file_name_template: "{{ .ConventionalFileName }}"
+    homepage: https://github.com/tenox7/neopine
+    license: Apache-2.0
+    maintainer: tenox7 <tenox7@users.noreply.github.com>
+    description: Terminal email client that looks and works like Pine and Alpine.
+    section: mail
+    bindir: /usr/bin
+    suggests:
+      - aspell
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/neopine/LICENSE
+    formats:
+      - deb
+      - rpm
+      - apk
+      - archlinux
+
+# winget (Windows): goreleaser only writes the manifest files, in dist/winget.
+# They go to github.com/microsoft/winget-pkgs by hand, in a pull request.
+winget:
+  - name: neopine
+    package_name: NeoPine
+    publisher: tenox7
+    package_identifier: tenox7.NeoPine
+    short_description: Terminal email client that looks and works like Pine and Alpine
+    license: Apache-2.0
+    license_url: https://github.com/tenox7/neopine/blob/main/LICENSE
+    homepage: https://github.com/tenox7/neopine
+    publisher_url: https://github.com/tenox7
+    skip_upload: true
+    repository:
+      owner: tenox7
+      name: winget-pkgs
 
 checksum:
   name_template: checksums.txt
