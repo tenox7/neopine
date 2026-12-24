@@ -10,6 +10,20 @@ Supported on MacOS, Linux, BSD, Windows, AIX, Solaris, Plan9.
 
 Download a binary from [Releases](https://github.com/tenox7/neopine/releases).
 
+Debian, Ubuntu:
+
+```
+sudo curl -fsSL -o /etc/apt/sources.list.d/tenox7.sources https://tenox7.github.io/apt/tenox7.sources
+sudo apt update && sudo apt install neopine
+```
+
+Fedora, RHEL:
+
+```
+sudo curl -fsSL -o /etc/yum.repos.d/tenox7.repo https://tenox7.github.io/yum/tenox7.repo
+sudo dnf install neopine
+```
+
 If you have Go:
 
 ```
