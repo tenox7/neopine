@@ -279,7 +279,7 @@ func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 	}
 	var p *Prompt
 	p = a.Input(label, "", func(a *App, v string) tea.Cmd {
-		dest := strings.TrimSpace(v)
+		dest := ac.folderName(strings.TrimSpace(v))
 		if dest == "" {
 			dest = dflt
 		}
@@ -347,12 +347,20 @@ func (a *App) moveTo(f *Folder, uids []mail.UID, deleteAfter bool) tea.Cmd {
 	return nil
 }
 
-// completeFolder completes a folder name in a field.
+// completeFolder completes a folder name in a field. The case of the
+// typed text does not count, and the field gets the case of the folder.
 func completeFolder(ac *Account, e *LineEdit) {
-	v := strings.ToLower(e.Value())
+	val := e.Value()
+	v := []rune(val)
 	var match []string
 	for _, f := range ac.Folders {
-		if strings.HasPrefix(strings.ToLower(f.Name), v) && !f.NoSelect {
+		if f.NoSelect {
+			continue
+		}
+		if f.Name == val {
+			return // a whole name as the folder has it
+		}
+		if n := []rune(f.Name); len(n) >= len(v) && strings.EqualFold(string(n[:len(v)]), val) {
 			match = append(match, f.Name)
 		}
 	}
@@ -360,14 +368,19 @@ func completeFolder(ac *Account, e *LineEdit) {
 		return
 	}
 	sort.Strings(match)
-	common := match[0]
+	common := []rune(match[0])
 	for _, m := range match[1:] {
-		for !strings.HasPrefix(strings.ToLower(m), strings.ToLower(common)) {
-			common = common[:len(common)-1]
+		n := 0
+		for _, r := range m {
+			if n == len(common) || !strings.EqualFold(string(common[n]), string(r)) {
+				break
+			}
+			n++
 		}
+		common = common[:n]
 	}
-	if len(common) > len(v) {
-		e.Set(common)
+	if len(common) >= len(v) && string(common) != val {
+		e.Set(string(common))
 	}
 }
 
@@ -379,7 +392,7 @@ func (a *App) gotoFolder() tea.Cmd {
 	}
 	var p *Prompt
 	p = a.Input(fmt.Sprintf("GOTO folder in <%s> [INBOX] : ", ac.Name()), "", func(a *App, v string) tea.Cmd {
-		name := strings.TrimSpace(v)
+		name := ac.folderName(strings.TrimSpace(v))
 		if name == "" {
 			name = ac.FolderFor(mail.RoleInbox)
 		}

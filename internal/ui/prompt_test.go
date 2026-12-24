@@ -55,6 +55,41 @@ func TestPromptWraps(t *testing.T) {
 	}
 }
 
+// The field stays on the line of its label while it has room there: the
+// cursor is not alone on a line below the question.
+func TestPromptFieldSameLine(t *testing.T) {
+	th := NewTheme("none", config.General{}, config.ThemeOverride{})
+	label := "MOVE to folder in <you@neopine.example> [Archive] : "
+	lw := len(label)
+	for _, c := range []struct {
+		w    int
+		same bool
+	}{
+		{120, true}, {96, true}, {80, true}, {lw + promptField + 1, true},
+		{lw + promptField, false}, {lw + 2, false},
+	} {
+		p := &Prompt{Label: label, Input: NewLineEdit("")}
+		above, line, cur := p.render(th, c.w)
+		got := len(above) == 0
+		if got != c.same {
+			t.Errorf("w=%d: field on the label's line = %v, want %v", c.w, got, c.same)
+		}
+		want := 0
+		if c.same {
+			want = lw
+			if !strings.HasPrefix(ansi.Strip(line), label) {
+				t.Errorf("w=%d: line %q", c.w, ansi.Strip(line))
+			}
+		}
+		if cur != want {
+			t.Errorf("w=%d: cursor %d, want %d", c.w, cur, want)
+		}
+		if lw := ansi.StringWidth(line); lw > c.w {
+			t.Errorf("w=%d: line is %d wide", c.w, lw)
+		}
+	}
+}
+
 // A long status or error message wraps too: nothing is cut off.
 func TestStatusWraps(t *testing.T) {
 	th := NewTheme("none", config.General{}, config.ThemeOverride{})

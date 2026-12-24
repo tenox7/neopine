@@ -117,6 +117,31 @@ func (ac *Account) FolderInfo(name string) (mail.Folder, bool) {
 	return mail.Folder{}, false
 }
 
+// folderName gives the folder a typed name means. A name in another case
+// than the folder has ("archive" for Archive) is that folder: without
+// this, a move made a second folder, or the server refused the name. A
+// name the account has as it is typed stays; so does one that two folders
+// match, and one that no folder matches (a new folder).
+func (ac *Account) folderName(typed string) string {
+	found := ""
+	for _, f := range ac.Folders {
+		if f.Name == typed {
+			return typed
+		}
+		if f.NoSelect || !strings.EqualFold(f.Name, typed) {
+			continue
+		}
+		if found != "" {
+			return typed
+		}
+		found = f.Name
+	}
+	if found == "" {
+		return typed
+	}
+	return found
+}
+
 // Address returns the account's From address.
 func (ac *Account) Address(g config.General) mail.Address {
 	name := ac.Cfg.FullName

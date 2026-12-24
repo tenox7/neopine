@@ -134,6 +134,10 @@ func (p *Prompt) handleKey(a *App, k string, m tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// promptField is the least room a field needs after its label to stay on
+// the label's line. The field scrolls, so it needs no more.
+const promptField = 16
+
 // render draws the prompt line and returns the cursor column (-1: none).
 // A question wider than the screen wraps: above holds its first lines,
 // which View draws over the body, just above the prompt line.
@@ -162,7 +166,7 @@ func (p *Prompt) render(th *Theme, w int) (above []string, line string, cur int)
 	parts := wrapPrompt(label, w)
 	label = parts[len(parts)-1]
 	parts = parts[:len(parts)-1]
-	if msg.Width(label) > w/2 {
+	if w-msg.Width(label)-1 < min(promptField, w/2) {
 		// No room for the field after it: all of the label goes above.
 		parts, label = append(parts, label), ""
 	}

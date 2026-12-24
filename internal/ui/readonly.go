@@ -79,7 +79,7 @@ func (a *App) copyOut(f *Folder, uids []mail.UID) tea.Cmd {
 	}
 	var p *Prompt
 	p = a.Input(label, "", func(a *App, v string) tea.Cmd {
-		dest := strings.TrimSpace(v)
+		dest := dst.folderName(strings.TrimSpace(v))
 		if dest == "" {
 			dest = dflt
 		}
