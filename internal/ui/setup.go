@@ -356,6 +356,9 @@ var options = []option{
 	{name: "folder-pane", desc: "the index shows the folders in a column at the left (the \\ key in the index does the same)", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.FolderPane, false) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.FolderPane, v) }},
+	{name: "message-numbers", desc: "the index shows the number of each message, as Pine does", choices: []string{"true", "false"},
+		get: func(c *config.Config) string { return boolStr(c.General.MessageNumbers, false) },
+		set: func(c *config.Config, v string) error { return setBool(&c.General.MessageNumbers, v) }},
 	{name: "name-width", desc: "columns of the sender's name in the index; 0 = NeoPine chooses (at most 20); the ( and ) keys in the index and the mouse change it",
 		get: func(c *config.Config) string { return strconv.Itoa(c.General.NameWidth) },
 		set: func(c *config.Config, v string) error {

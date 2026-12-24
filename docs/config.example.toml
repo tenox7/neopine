@@ -22,6 +22,7 @@ folder_pane = false         # true: the index shows the folders in a column at t
 folder_width = 0            # columns of the folder pane. 0 = NeoPine chooses. The mouse sets these three: it moves the lines between the panes
 list_width = 0              # columns of the list of messages with the preview at its right. 0 = NeoPine chooses
 list_rows = 0               # rows of the list of messages with the preview below it. 0 = NeoPine chooses
+message_numbers = false     # the index shows the number of each message, as Pine does
 name_width = 0              # columns of the sender's name in the index. 0 = NeoPine chooses (at most 20). The ( and ) keys and the mouse change it
 fill_column = 72
 auto_justify = true         # the composer lays the paragraph out again as you write in it. false: as pico, ^J justifies

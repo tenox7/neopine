@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
 )
@@ -478,11 +479,15 @@ const (
 )
 
 // indexCols gives the columns of the one-line index in a list of w
-// columns: the width of the message number, the first column of the
-// sender's name, its width, and the width of the subject.
+// columns: the width of the message number (0: the index shows none,
+// message_numbers), the first column of the sender's name, its width,
+// and the width of the subject.
 func indexCols(a *App, f *Folder, w int) (numw, namex, namew, subjw int) {
-	numw = len(fmt.Sprint(f.Count()))
-	namex = 4 + 1 + numw + 1 + 7 + 1 // marks, number, date
+	namex = 4 + 1 + 7 + 1 // marks, date
+	if config.Bool(a.cfg.General.MessageNumbers, false) {
+		numw = len(fmt.Sprint(f.Count()))
+		namex += numw + 1
+	}
 	rest := w - namex
 	namew = min(nameColMax, max(8, rest*30/100))
 	if n := a.cfg.General.NameWidth; n > 0 {
@@ -540,8 +545,9 @@ func (s *IndexScreen) nameEdge(a *App, x, y int) (off int, ok bool) {
 	return x - edge, true
 }
 
-// indexLine formats one index line: status, number, date, from, size,
-// subject (Pine's default index format).
+// indexLine formats one index line: status, date, from, size, subject.
+// With message_numbers the number is before the date (Pine's default
+// index format).
 func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	th := a.th
 	uid := f.UIDAt(i)
@@ -549,10 +555,13 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	fl := f.Flags(uid)
 	numw, _, fromw, subjw := indexCols(a, f, w)
 	mark, toMe, status, flag := indexMarks(a, f, uid, e, fl)
-	num := msg.PadLeft(fmt.Sprint(i+1), numw)
+	num := "" // the number and the space after it
+	if numw > 0 {
+		num = msg.PadLeft(fmt.Sprint(i+1), numw) + " "
+	}
 
 	if e == nil {
-		line := fmt.Sprintf("%s%s%s%s %s   %s", mark, toMe, status, flag, num, th.Dim.Render("..."))
+		line := fmt.Sprintf("%s%s%s%s %s  %s", mark, toMe, status, flag, num, th.Dim.Render("..."))
 		if sel != nil {
 			return sel.Render(msg.Pad(line, w))
 		}
@@ -584,7 +593,7 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 		base = th.Unseen
 	}
 	if sel != nil {
-		plain := fmt.Sprintf("%s%s%s%s %s %s %s %s %s", mark, toMe, status, flag, num, msg.Pad(date, 7), from, msg.PadLeft(size, 7), subj)
+		plain := fmt.Sprintf("%s%s%s%s %s%s %s %s %s", mark, toMe, status, flag, num, msg.Pad(date, 7), from, msg.PadLeft(size, 7), subj)
 		return sel.Render(msg.Pad(plain, w))
 	}
 	st := status
@@ -595,7 +604,7 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	if flag != " " {
 		fg = th.Flagged.Render(flag)
 	}
-	line := mark + toMe + st + fg + " " + th.Dim.Render(num) + " " + th.Dim.Render(msg.Pad(date, 7)) + " " +
+	line := mark + toMe + st + fg + " " + th.Dim.Render(num+msg.Pad(date, 7)) + " " +
 		base.Render(from) + " " + th.Dim.Render(msg.PadLeft(size, 7)) + " " + base.Render(subj)
 	return line
 }
@@ -629,7 +638,9 @@ func isFromMe(a *App, e *mail.Envelope) bool {
 	return false
 }
 
-// indexDate is "Dec  8" (or the time today, or the year if old).
+// indexDate is "Dec  8", the time today (modern look), or year and month
+// ("2024/12") for mail of an earlier year that is old: a day with no
+// year would look like a day of this year. At most 7 columns.
 func indexDate(a *App, t time.Time) string {
 	if t.IsZero() {
 		return ""
@@ -643,7 +654,7 @@ func indexDate(a *App, t time.Time) string {
 	case a.th.Name == "modern" && t.YearDay() == now.YearDay() && t.Year() == now.Year():
 		return t.Format("15:04")
 	case t.Year() != now.Year() && now.Sub(t) > 300*24*time.Hour:
-		return t.Format("Jan 06")
+		return t.Format("2006/01")
 	}
 	return t.Format("Jan _2")
 }

@@ -26,21 +26,36 @@ func TestNameColumn(t *testing.T) {
 	f := a.folder
 
 	// The size NeoPine chooses: 30 percent of the line, at most 20.
+	// The index has no message numbers (the default), so the name
+	// starts after the marks and the date.
+	const at = 13
+	for _, c := range []struct{ w, name, subj int }{
+		{200, 20, 158}, {100, 20, 58}, {80, 20, 38}, {60, 14, 24}, {40, 8, 10}, {30, 8, 0},
+	} {
+		numw, namex, namew, subjw := indexCols(a, f, c.w)
+		if numw != 0 || namex != at || namew != c.name || subjw != c.subj {
+			t.Errorf("%d columns: number %d, name at %d, %d wide, subject %d; want 0, %d, %d, %d", c.w, numw, namex, namew, subjw, at, c.name, c.subj)
+		}
+	}
+	// With message_numbers the number and a space come before the date.
+	on := true
+	a.cfg.General.MessageNumbers = &on
 	for _, c := range []struct{ w, name, subj int }{
 		{200, 20, 155}, {100, 20, 55}, {80, 19, 36}, {60, 13, 22}, {40, 8, 7}, {30, 8, 0},
 	} {
 		numw, namex, namew, subjw := indexCols(a, f, c.w)
-		if numw != 2 || namex != 16 || namew != c.name || subjw != c.subj {
-			t.Errorf("%d columns: number %d, name at %d, %d wide, subject %d; want 2, 16, %d, %d", c.w, numw, namex, namew, subjw, c.name, c.subj)
+		if numw != 2 || namex != at+3 || namew != c.name || subjw != c.subj {
+			t.Errorf("numbers, %d columns: number %d, name at %d, %d wide, subject %d; want 2, %d, %d, %d", c.w, numw, namex, namew, subjw, at+3, c.name, c.subj)
 		}
 	}
+	a.cfg.General.MessageNumbers = nil
 	// The size the user chose, in the limits of the line.
 	for _, c := range []struct{ set, w, name int }{
-		{30, 100, 30}, {12, 100, 12}, {1, 100, nameColMin}, {500, 100, 100 - 16 - nameGrab - subjColMin},
-		{30, 50, 50 - 16 - nameGrab - subjColMin}, {30, 30, nameColMin},
+		{30, 100, 30}, {12, 100, 12}, {1, 100, nameColMin}, {500, 100, 100 - at - nameGrab - subjColMin},
+		{30, 50, 50 - at - nameGrab - subjColMin}, {30, 30, nameColMin},
 	} {
 		a.cfg.General.NameWidth = c.set
-		if _, _, namew, subjw := indexCols(a, f, c.w); namew != c.name || subjw != max(0, c.w-16-namew-nameGrab) {
+		if _, _, namew, subjw := indexCols(a, f, c.w); namew != c.name || subjw != max(0, c.w-at-namew-nameGrab) {
 			t.Errorf("name_width = %d, %d columns: name %d, subject %d; want %d", c.set, c.w, namew, subjw, c.name)
 		}
 	}
@@ -102,7 +117,7 @@ func TestNameColumn(t *testing.T) {
 	for range 60 {
 		ta.key(")")
 	}
-	most := 100 - 16 - nameGrab - subjColMin
+	most := 100 - at - nameGrab - subjColMin
 	if n := nameCol(a, s); n != most || savedGeneral(t).NameWidth != most || !strings.Contains(a.status, "cannot be wider") {
 		t.Fatalf("after many ): %d columns (want %d), saved %d, status %q", n, most, savedGeneral(t).NameWidth, a.status)
 	}
@@ -163,7 +178,7 @@ func TestNameColumnMouse(t *testing.T) {
 		t.Fatalf("the panes at the start: %+v", l)
 	}
 	_, namex, namew, _ := indexCols(a, a.folder, l.lw)
-	if namew != 18 { // 30 percent of the 63 columns after the date
+	if namew != 19 { // 30 percent of the 66 columns after the date
 		t.Fatalf("the name column at the start: %d", namew)
 	}
 	edge := l.lx + namex + namew // the space after the name

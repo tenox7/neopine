@@ -112,6 +112,10 @@ type General struct {
 	FolderWidth int `toml:"folder_width"`
 	ListWidth   int `toml:"list_width"`
 	ListRows    int `toml:"list_rows"`
+	// MessageNumbers: the index shows the number of each message, as
+	// Pine does. Default off: no command takes a number, and the title
+	// bar shows the place in the folder.
+	MessageNumbers *bool `toml:"message_numbers"`
 	// NameWidth: the columns of the sender's name in the index (the
 	// format with one line for a message). 0 (default) = NeoPine
 	// chooses. The ( and ) keys in the index and the mouse set it.
