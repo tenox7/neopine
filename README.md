@@ -24,6 +24,12 @@ sudo curl -fsSL -o /etc/yum.repos.d/tenox7.repo https://tenox7.github.io/yum/ten
 sudo dnf install neopine
 ```
 
+macOS, with Homebrew:
+
+```
+brew install tenox7/tap/neopine
+```
+
 If you have Go:
 
 ```
