@@ -71,7 +71,7 @@ func (s *FolderList) Keys(a *App) []Key {
 		K("?", "Help"), K("<", "Main Menu"), K(">", "[ViewFldr]"), K("P", "PrevFldr"),
 		K("N", "NextFldr"), K("-", "PrevPage"), K("Spc", "NextPage"), K("A", "Add"),
 		K("D", "Delete"), K("R", "Rename"), K("W", "WhereIs"),
-		K("^R", "Refresh"), K("Z", "Sizes"), K("I", "Index"), K("C", "Compose"), K("Q", "Quit"),
+		K("^R", "Refresh"), K("Z", "Sizes"), K("F", "Search"), K("I", "Index"), K("C", "Compose"), K("Q", "Quit"),
 	}
 }
 
@@ -196,6 +196,11 @@ func (s *FolderList) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bo
 			return nil, false
 		}
 		return a.countSizes(), true
+	case "f":
+		if s.pick != nil {
+			return nil, false
+		}
+		return a.searchPrompt(), true
 	case "ctrl+r":
 		s.asked = map[string]bool{}
 		var cmds []tea.Cmd

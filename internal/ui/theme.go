@@ -56,7 +56,7 @@ var (
 		New: "●", Deleted: "✗", Answered: "↩", Forwarded: "→", Flagged: "★", Attach: "📎", Marked: "✔", ToMe: "+",
 		Inbox: "📥", Sent: "📤", Drafts: "📄", Trash: "🚮", Junk: "🚫", Archive: "📦", Folder: "📁", Container: "📂",
 		Account: "👤", Bullet: "•", More: "…", HLine: "─", BarFull: "█", BarEmpty: "░",
-		Menu: map[string]string{"?": "❓", "c": "📝", "i": "📬", "l": "📁", "a": "📒", "b": "💾", "s": "🔧", "q": "🚪"},
+		Menu: map[string]string{"?": "❓", "c": "📝", "i": "📬", "l": "📁", "f": "🔍", "a": "📒", "b": "💾", "s": "🔧", "q": "🚪"},
 	}
 	unicodeIcons = Icons{
 		New: "N", Deleted: "D", Answered: "A", Forwarded: "F", Flagged: "*", Attach: "@", Marked: "X", ToMe: "+",

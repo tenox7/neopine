@@ -542,6 +542,9 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 			a.opening = nil
 		}
 		if m.err != nil {
+			if !m.reopen {
+				a.hitWanted = nil
+			}
 			a.Error("Cannot open %q: %v", m.name, m.err)
 			return nil, true
 		}
@@ -575,6 +578,13 @@ func (a *App) handleAccountMsg(m tea.Msg) (tea.Cmd, bool) {
 			m.acct.viewFirst = false
 			if _, index := a.top().(*IndexScreen); index && f.Count() == 1 {
 				cmd = tea.Batch(cmd, a.viewMessage(0))
+			}
+		}
+		if h := a.hitWanted; h != nil {
+			// A message of the search list (search.go).
+			a.hitWanted = nil
+			if h.acct == m.acct && h.folder == m.name {
+				cmd = tea.Batch(cmd, a.showHit(*h))
 			}
 		}
 		return cmd, true

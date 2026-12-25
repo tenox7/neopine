@@ -77,6 +77,10 @@ func storeKind(acct *config.Account) string {
 	return acct.Type
 }
 
+// Kind is the backend an account uses: "imap" for the presets of IMAP
+// providers, else its type.
+func Kind(acct *config.Account) string { return storeKind(acct) }
+
 // NewStore makes the store for an account.
 func NewStore(acct *config.Account, env Env) (mail.Store, error) {
 	mu.RLock()

@@ -19,6 +19,7 @@ var mainItems = []menuItem{
 	{"C", "COMPOSE MESSAGE", "Compose and send a message"},
 	{"I", "MESSAGE INDEX", "View messages in current folder"},
 	{"L", "FOLDER LIST", "Select a folder to view"},
+	{"F", "SEARCH", "Find messages in all folders"},
 	{"A", "ADDRESS BOOK", "Update address book"},
 	{"B", "BACKUP", "Copy all mail into files"},
 	{"S", "SETUP", "Configure NeoPine options and accounts"},
@@ -55,7 +56,7 @@ func folderInfo(a *App) string {
 }
 
 func (s *MainMenu) Keys(a *App) []Key {
-	short := map[string]string{"?": "Help", "C": "Compose", "I": "Index", "L": "Folders", "A": "AddrBook", "B": "Backup", "S": "Setup", "Q": "Quit"}
+	short := map[string]string{"?": "Help", "C": "Compose", "I": "Index", "L": "Folders", "F": "Search", "A": "AddrBook", "B": "Backup", "S": "Setup", "Q": "Quit"}
 	return []Key{
 		K("?", "Help"), {Label: ">", Name: "[" + short[mainItems[s.sel].key] + "]", Bind: "enter"},
 		K("P", "PrevCmd"), K("N", "NextCmd"),
@@ -73,6 +74,8 @@ func (s *MainMenu) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool
 		return s.choose(a, s.sel), true
 	case "b":
 		a.Push(newBackupScreen(a))
+	case "f":
+		return a.searchPrompt(), true
 	case "g":
 		return a.gotoFolder(), true
 	case "<", ",", "esc":
@@ -83,12 +86,15 @@ func (s *MainMenu) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, bool
 	return nil, true
 }
 
-// choose runs menu item i. BACKUP is a command of this screen only: B is
-// Bounce in the index and in the message text, as in Pine.
+// choose runs menu item i. BACKUP and SEARCH are commands of this screen
+// (and F of the folder list): B and F are other keys in the index.
 func (s *MainMenu) choose(a *App, i int) tea.Cmd {
-	if mainItems[i].key == "B" {
+	switch mainItems[i].key {
+	case "B":
 		a.Push(newBackupScreen(a))
 		return nil
+	case "F":
+		return a.searchPrompt()
 	}
 	return a.globalKey(strings.ToLower(mainItems[i].key))
 }

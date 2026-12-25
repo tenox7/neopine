@@ -125,9 +125,18 @@ func (s *ViewerScreen) Info(a *App) string {
 	return fmt.Sprintf("Folder: %s  Message %d of %d%s", f.name, i+1, f.Count(), pct)
 }
 
+// backName names what < goes back to: the index, or the list of a
+// search the message was opened from.
+func (s *ViewerScreen) backName(a *App) string {
+	if !s.attached && backName(a, s) == "Search" {
+		return "Search"
+	}
+	return "MsgIndex"
+}
+
 func (s *ViewerScreen) Keys(a *App) []Key {
 	keys := []Key{
-		K("?", "Help"), K("<", "MsgIndex"), K(">", "ViewAttch"), K("P", "PrevMsg"),
+		K("?", "Help"), K("<", s.backName(a)), K(">", "ViewAttch"), K("P", "PrevMsg"),
 		K("N", "NextMsg"), K("-", "PrevPage"), K("Spc", "NextPage"), K("D", "Delete"),
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
 		K("M", "Main Menu"), K("C", "Compose"), K("L", "ListFldrs"), K("V", "Move"),
@@ -260,6 +269,9 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		return s.goTo(a, -1), true
 	case "<", ",", "i", "esc":
 		a.Pop()
+		if _, ok := a.top().(*SearchScreen); ok && k != "i" {
+			break // the message was opened from the list of a search
+		}
 		if _, ok := a.top().(*IndexScreen); !ok {
 			a.showIndex()
 		}

@@ -111,6 +111,13 @@ type App struct {
 	sizing  *sizeRun
 	sizeSeq int
 
+	// The search of all folders (search.go): the one that runs, the text
+	// of the last one, and the message to show when its folder opens.
+	search     *searchRun
+	searchSeq  int
+	searchText string
+	hitWanted  *searchHit
+
 	// Pictures in the message text: images.go.
 	webimg *webimage.Client       // gets web pictures; nil = no web access (tests)
 	unsubs map[msgKey]*unsubState // the unsubscribe requests of this session (unsub.go)
@@ -460,6 +467,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.handleFolderListed(m)
 	case folderSizeMsg:
 		return a.handleFolderSize(m)
+	case searchHitsMsg:
+		return a.handleSearchHits(m)
+	case hitCheckMsg:
+		return a.handleHitCheck(m)
 	case discoveredMsg:
 		return a.handleDiscovered(m)
 	case accountClosedMsg:
@@ -591,6 +602,7 @@ func (a *App) quit() tea.Cmd {
 			a.backup.cancel()
 		}
 		a.stopSizes()
+		a.stopSearch()
 		for _, ac := range a.accounts {
 			if ac.watches != nil {
 				ac.stopWatches()

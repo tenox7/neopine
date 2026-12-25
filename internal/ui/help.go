@@ -38,6 +38,7 @@ letter, with the arrow keys and Return, or with the mouse.
   C  COMPOSE MESSAGE  write a new message
   I  MESSAGE INDEX    the messages in the current folder
   L  FOLDER LIST      every folder of every account
+  F  SEARCH           find messages in all folders
   A  ADDRESS BOOK     nicknames for addresses
   B  BACKUP           copy all mail into files
   S  SETUP            options, accounts, colors, signature
@@ -294,6 +295,7 @@ messages where the server tells them.
   D            delete a folder       R  rename a folder
   W            find a folder         ^R refresh the list and counts
   Z            count the sizes of all folders (Z again stops it)
+  F            search the messages of all folders
 
 Sizes (KB, MB, GB) show at the right when the account has them at hand:
 mail in files, and an IMAP server that tells the size of a folder.
@@ -307,6 +309,32 @@ only some folders have a size, the row says how many.  With more than
 one account, the list ends with the sums of all accounts.
 
 A click selects a folder, a second click or a double click opens it.`
+
+const helpSearch = `HELP FOR SEARCH
+
+F (in the main menu and the folder list) searches every folder of every
+account for a text: in the sender, the recipients, the subject and the
+text of the messages.  / in the message index is not this: it filters
+the open folder only.
+
+The list shows what is found while the search goes on, the newest
+first: date, folder, sender, subject.
+
+  Return or >  open the message in its folder
+  P N          previous and next message
+  - Spc        previous and next page
+  F            search again, for another text
+  <            leave the list (a search that runs stops)
+
+A message opens in its own folder: all commands work there as in the
+index (D, V, R ...).  < in the message comes back to this list.
+
+The search only reads.  An IMAP account is searched on a connection of
+its own, so the open folder does not wait.  An account that is not
+online is not searched.  The list has the newest 500 messages of each
+folder; the line at the top says when there are more.  Gmail's All Mail
+and Starred have the mail of the other folders again: a message there
+shows only when no other folder has it.`
 
 const helpCompose = `HELP FOR THE COMPOSER
 
