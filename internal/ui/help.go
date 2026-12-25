@@ -391,6 +391,11 @@ Spelling: a word the spell checker does not know is marked while you
 
   ^X  send     ^O  postpone (to the Drafts folder)     ^C  cancel
 
+Attachment reminder: when your text says "attached" (or a word like it
+  in another language) and the message has no file, ^X asks first, and
+  the answer is n unless you press y.  Quoted text and the signature do
+  not count.  Setup, C: attach-reminder, attach-words.
+
 Undo send: after ^X the composer closes, and the message waits 10
   seconds before it goes (undo-send-seconds in Setup > Config; 0 = at
   once).  The status line counts the seconds.  Until then U takes it

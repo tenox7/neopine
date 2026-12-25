@@ -536,9 +536,29 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 		s.focus = 1
 		return nil
 	}
-	ask := "Send message?"
+	ask, dflt := "Send message?", "y"
+	var warn []string
 	if strings.TrimSpace(d.Subject) == "" {
-		ask = "No Subject. Send message anyway?"
+		warn = append(warn, "No Subject.")
+	}
+	// The attachment reminder (attachcheck.go): its default is n.
+	noFile := ""
+	if len(s.attach) == 0 && config.Bool(a.cfg.General.AttachReminder, true) {
+		if noFile = attachWord(s.body.lines, attachWords(a.cfg)); noFile != "" {
+			warn = append(warn, fmt.Sprintf("The text says %q, but no file is attached.", noFile))
+			dflt = "n"
+		}
+	}
+	if len(warn) > 0 {
+		ask = strings.Join(warn, " ") + " Send message anyway?"
+	}
+	notSent := func(a *App) {
+		if noFile != "" {
+			s.focusOn("Attchmnt")
+			a.Status("Not sent. ^J attaches a file")
+		} else {
+			a.Status("Cancelled")
+		}
 	}
 	filters := a.plugins.SendFilters()
 	doSend := func(a *App, filter string) tea.Cmd {
@@ -568,11 +588,24 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 			case names[k] != "":
 				return doSend(a, names[k])
 			}
+			notSent(a)
 			return nil
 		})
+		a.prompt.Default = dflt
 		return nil
 	}
-	a.Ask(ask, "y", func(a *App) tea.Cmd { return doSend(a, "") })
+	a.prompt = &Prompt{
+		Label:   ask,
+		Choices: []Key{K("Y", "Yes"), K("N", "No")},
+		Default: dflt,
+		Done: func(a *App, v string, ok bool) tea.Cmd {
+			if ok && v == "y" {
+				return doSend(a, "")
+			}
+			notSent(a)
+			return nil
+		},
+	}
 	return nil
 }
 

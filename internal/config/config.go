@@ -48,8 +48,16 @@ type General struct {
 	// computer (aspell, or hunspell) does not know, while the user
 	// writes (default on). SpellLang: the dictionary, as "en_GB" or
 	// "pl"; "" = the checker chooses, from the locale.
-	SpellCheck    *bool  `toml:"spell_check"`
-	SpellLang     string `toml:"spell_lang"`
+	SpellCheck *bool  `toml:"spell_check"`
+	SpellLang  string `toml:"spell_lang"`
+
+	// AttachReminder: ^X asks first when the text says "attached" (or
+	// another of AttachWords) and the message has no file (default on).
+	// AttachWords: a word of the text that begins with one of these;
+	// empty = NeoPine's list (several languages).
+	AttachReminder *bool    `toml:"attach_reminder"`
+	AttachWords    []string `toml:"attach_words"`
+
 	CheckInterval int    `toml:"check_interval"` // seconds between new-mail checks
 	AddressBook   string `toml:"address_book"`   // default ~/.addressbook (Alpine format)
 	SaveDir       string `toml:"save_dir"`       // where attachments go

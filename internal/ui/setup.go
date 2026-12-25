@@ -281,6 +281,20 @@ var options = []option{
 	{name: "spell-lang", desc: "dictionary of the spell check, as en_GB or pl; empty = the checker chooses, from the locale",
 		get: func(c *config.Config) string { return c.General.SpellLang },
 		set: func(c *config.Config, v string) error { c.General.SpellLang = strings.TrimSpace(v); return nil }},
+	{name: "attach-reminder", desc: "^X asks first when the text says attached but no file is attached", choices: []string{"true", "false"},
+		get: func(c *config.Config) string { return boolStr(c.General.AttachReminder, true) },
+		set: func(c *config.Config, v string) error { return setBool(&c.General.AttachReminder, v) }},
+	{name: "attach-words", desc: "words of the attachment reminder, with commas: a word of the text that begins with one; empty = NeoPine's list",
+		get: func(c *config.Config) string { return strings.Join(c.General.AttachWords, ", ") },
+		set: func(c *config.Config, v string) error {
+			c.General.AttachWords = nil
+			for _, w := range strings.Split(v, ",") {
+				if w = strings.TrimSpace(w); w != "" {
+					c.General.AttachWords = append(c.General.AttachWords, w)
+				}
+			}
+			return nil
+		}},
 	{name: "check-interval", desc: "seconds between new-mail checks",
 		get: func(c *config.Config) string { return strconv.Itoa(c.General.CheckInterval) },
 		set: func(c *config.Config, v string) error { return setInt(&c.General.CheckInterval, v) }},
