@@ -14,7 +14,6 @@ import (
 	"github.com/tenox7/neopine/internal/config"
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
-	"github.com/tenox7/neopine/internal/plugin"
 )
 
 // replyInfo links a draft to the message it answers or forwards.
@@ -516,12 +515,17 @@ func deliver(ctx context.Context, ac *Account, d *msg.Draft, raw []byte, fcc str
 type sentMsg struct {
 	screen *ComposeScreen
 	acct   *Account
+	out    *outgoing // nil in tests that make the message
 	fcc    string
 	err    error
 	n      int
 }
 
 func (s *ComposeScreen) send(a *App) tea.Cmd {
+	if s.sending {
+		a.Status("Sending mail...")
+		return nil
+	}
 	d, err := s.build(a)
 	if err != nil {
 		a.Error("%v", err)
@@ -543,35 +547,11 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 			a.Error("%s cannot send mail: %v", ac.Name(), ac.senderErr)
 			return nil
 		}
-		s.sending = true
-		a.Status("Sending mail...")
 		fcc := ""
 		if !ac.SavesSent() {
 			fcc = ac.FolderFor(mail.RoleSent)
 		}
-		return func() tea.Msg {
-			if filter != "" {
-				out, err := plugin.Run(filter, d.Body, map[string]string{"SUBJECT": d.Subject})
-				if err != nil {
-					return sentMsg{screen: s, acct: ac, err: fmt.Errorf("send filter: %w", err)}
-				}
-				d.Body = out
-			}
-			raw, err := d.Build()
-			if err != nil {
-				return sentMsg{screen: s, acct: ac, err: err}
-			}
-			ctx, cancel := ctxT()
-			defer cancel()
-			sent, err := deliver(ctx, ac, d, raw, fcc)
-			switch {
-			case !sent:
-				return sentMsg{screen: s, acct: ac, err: err}
-			case err != nil:
-				return sentMsg{screen: s, acct: ac, fcc: "", n: len(d.Recipients()), err: err}
-			}
-			return sentMsg{screen: s, acct: ac, fcc: fcc, n: len(d.Recipients())}
-		}
+		return a.queueSend(&outgoing{s: s, d: d, ac: ac, filter: filter, fcc: fcc})
 	}
 	if len(filters) > 0 {
 		keys := []Key{K("Y", "Yes"), K("N", "No")}
@@ -598,57 +578,6 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 
 func (s *ComposeScreen) Update(a *App, m tea.Msg) tea.Cmd {
 	switch m := m.(type) {
-	case sentMsg:
-		if m.screen != s {
-			return nil
-		}
-		s.sending = false
-		if m.err != nil && m.n == 0 {
-			a.Error("Send failed: %v", m.err)
-			return nil
-		}
-		// Done: leave the composer.
-		s.dropSaved()
-		for i, sc := range a.stack {
-			if sc == s {
-				a.stack = append(a.stack[:i], a.stack[i+1:]...)
-				break
-			}
-		}
-		var cmds []tea.Cmd
-		if r := s.reply; r != nil && r.acct != nil && r.acct.Store != nil {
-			flag := mail.FlagAnswered
-			if r.forward {
-				flag = mail.FlagForwarded
-			}
-			if f := a.folder; f != nil && f.acct == r.acct && f.name == r.folder {
-				if e := f.envs[r.uid]; !r.resumed || (e != nil && sameMsgID(e.MessageID, r.msgID)) {
-					f.SetFlag(r.uid, flag, true)
-				}
-			}
-			cmds = append(cmds, a.op("", false, func(ctx context.Context) error {
-				if r.resumed {
-					envs, err := r.acct.Store.Envelopes(ctx, r.folder, []mail.UID{r.uid})
-					if err != nil || len(envs) != 1 || !sameMsgID(envs[0].MessageID, r.msgID) {
-						return nil // moved or gone: flag nothing
-					}
-				}
-				return r.acct.Store.SetFlags(ctx, r.folder, []mail.UID{r.uid}, []mail.Flag{flag}, true)
-			}))
-		}
-		switch {
-		case m.err != nil:
-			a.Error("%v", m.err)
-		case m.fcc != "":
-			a.Status("Message sent and copied to %q", m.fcc)
-		default:
-			a.Status("Message sent")
-		}
-		a.plugins.Fire(plugin.EventSent, map[string]string{"ACCOUNT": m.acct.Name()})
-		if a.folder != nil && a.folder.acct == m.acct {
-			cmds = append(cmds, a.openCmd(m.acct, a.folder.name, true, false))
-		}
-		return tea.Batch(cmds...)
 	case autosaveMsg:
 		if m.s != s || s.dropped(a) {
 			return nil

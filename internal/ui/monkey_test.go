@@ -82,6 +82,8 @@ type monkeyRun struct {
 	threads               int // events with the index in threads
 	folded                int // events with a collapsed thread
 	dropped               int // events with a dropped file in the message that is written
+	// Events with a message that waits to be sent, sends taken back, sends done.
+	sendWaits, unsent, sent int
 	// files: message files of the command line; a new App gets them too.
 	files []string
 	// drop: a file that exists; a paste of its path is a dropped file.
@@ -97,7 +99,8 @@ func monkey(t *testing.T, seed uint64, steps int) {
 	// Half of the seeds run with moves that wait (undo_seconds).
 	general := "undo_seconds = 0\n"
 	if m.undo = seed%2 == 1; m.undo {
-		general = "undo_seconds = 60\n"
+		// ^X waits too (undo_send_seconds), so U can take a message back.
+		general = "undo_seconds = 60\nundo_send_seconds = 10\n"
 	}
 	// A third of the seeds run with the preview pane in the index.
 	if seed%3 == 0 {
@@ -150,7 +153,7 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	m.checkMail()
-	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter, %d with threads, %d with a collapsed thread, %d with a dropped file attached", m.undo, m.waited, m.undone, m.moved, m.filtered, m.threads, m.folded, m.dropped)
+	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter, %d with threads, %d with a collapsed thread, %d with a dropped file attached, %d with a message that waits to be sent, %d sends taken back, %d sent", m.undo, m.waited, m.undone, m.moved, m.filtered, m.threads, m.folded, m.dropped, m.sendWaits, m.unsent, m.sent)
 }
 
 // start makes a new App on the same demo store (stores are kept by
@@ -243,6 +246,24 @@ func (m *monkeyRun) event() {
 		msg = moveTickMsg{seq: m.ta.a.moveSeq - r.IntN(2)}
 	case m.undo && len(m.ta.a.moves) > 0 && r.IntN(4) == 0:
 		msg = tea.KeyPressMsg{Code: 'u', Text: "u"}
+	case len(m.ta.a.sendsWaiting()) > 0 && r.IntN(5) == 0:
+		// The wait of a message ends (its timer), or U takes it back.
+		if w := m.ta.a.sendsWaiting(); r.IntN(2) == 0 {
+			msg = sendTickMsg{w[r.IntN(len(w))]}
+		} else {
+			msg = tea.KeyPressMsg{Code: 'u', Text: "u"}
+		}
+	case m.composer() != nil && m.ta.a.prompt == nil && r.IntN(40) == 0:
+		// Send what is written, to a recipient (random keys rarely
+		// write an address).
+		for _, f := range m.composer().fields {
+			if f.name == "To" && strings.TrimSpace(f.edit.Value()) == "" {
+				f.edit.Set("friend@neopine.example")
+			}
+		}
+		msg = tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl}
+	case m.ta.a.prompt != nil && strings.Contains(m.ta.a.prompt.Label, "Send message") && r.IntN(2) == 0:
+		msg = tea.KeyPressMsg{Code: 'y', Text: "y"}
 	case m.composer() != nil && r.IntN(8) == 0:
 		// The text of the composer rested (the timer of the spell
 		// check). Or an old timer fires.
@@ -411,6 +432,26 @@ func (m *monkeyRun) checkHidden() {
 	}
 	if len(a.moves) > 0 {
 		m.waited++
+	}
+	if a.sending() {
+		m.fail("a send command still runs after the event")
+	}
+	if w := a.sendsWaiting(); len(w) > 0 {
+		m.sendWaits++
+		if !m.undo {
+			m.fail("a message waits to be sent, but undo_send_seconds is 0")
+		}
+		for _, o := range w {
+			if m.ta.onStack(o.s) {
+				m.fail("the composer of a message that waits to be sent is on the screen")
+			}
+		}
+	}
+	if strings.HasPrefix(a.status, "Not sent:") {
+		m.unsent++
+	}
+	if strings.HasPrefix(a.status, "Message sent") {
+		m.sent++
 	}
 	if strings.HasPrefix(a.status, "Undone:") {
 		m.undone++

@@ -347,9 +347,9 @@ func (a *App) undoKey(f *Folder, targets []mail.UID) (cmd tea.Cmd, undone, handl
 	return nil, false, false
 }
 
-// nameUndo names the U key "Undo" while moves wait.
+// nameUndo names the U key "Undo" while moves or a sent message wait.
 func nameUndo(a *App, keys []Key) {
-	if len(a.waiting()) == 0 {
+	if len(a.waiting()) == 0 && len(a.sendsWaiting()) == 0 {
 		return
 	}
 	for i := range keys {

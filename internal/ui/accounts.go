@@ -57,6 +57,10 @@ func (s *AccountsScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd
 		if ac == nil {
 			return nil, true
 		}
+		if a.sendsOf(ac) {
+			a.Error("A message of %q waits to be sent. Remove the account when it is sent", ac.Name())
+			return nil, true
+		}
 		a.Ask(fmt.Sprintf("Remove account %q from the config (mail on the server stays)?", ac.Name()), "", func(a *App) tea.Cmd {
 			removeAccount(a, ac)
 			return nil

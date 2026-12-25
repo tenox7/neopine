@@ -62,6 +62,10 @@ type General struct {
 	// and move it this many seconds after the last D, V or U, so U can
 	// undo. Default 60; 0 = move at once, no undo.
 	UndoSeconds *int `toml:"undo_seconds"`
+	// UndoSendSeconds: ^X (Send) closes the composer at once and sends
+	// the message this many seconds later, so U can take it back.
+	// Default 10; 0 = send at once, no undo.
+	UndoSendSeconds *int `toml:"undo_send_seconds"`
 	// ConfirmCount: removing more messages than this for good needs the
 	// count typed, not one key (default 20).
 	ConfirmCount int `toml:"confirm_count"`
@@ -455,6 +459,23 @@ func (c *Config) UndoWait() int {
 		return DefaultUndoSeconds
 	}
 	return min(max(0, *p), 3600)
+}
+
+// DefaultUndoSendSeconds is how long a sent message waits when
+// undo_send_seconds is not set. MaxUndoSendSeconds is its limit.
+const (
+	DefaultUndoSendSeconds = 10
+	MaxUndoSendSeconds     = 300
+)
+
+// SendWait returns how many seconds a sent message waits before it goes
+// to the server (undo_send_seconds). 0 = no wait, no undo.
+func (c *Config) SendWait() int {
+	p := c.General.UndoSendSeconds
+	if p == nil {
+		return DefaultUndoSendSeconds
+	}
+	return min(max(0, *p), MaxUndoSendSeconds)
 }
 
 // MaxNameWidth is the largest name_width Setup takes. The index gives

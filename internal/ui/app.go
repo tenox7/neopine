@@ -97,6 +97,11 @@ type App struct {
 	moveSeq   int                  // bumps when the wait starts again: older timers do nothing
 	movesIdle func(a *App) tea.Cmd // runs when no move runs any more (quit)
 	lastMove  *move                // the last move the server did, for U after it
+	// Messages sent with ^X that wait (undo send) or are being sent:
+	// outbox.go.
+	outbox    []*outgoing
+	sendsIdle func(a *App) tea.Cmd // runs when no message is being sent (quit)
+	sendClock bool                 // the seconds of the waiting line tick
 	reloadSeq int                  // counts folder opens
 	reloadMin int                  // reloads older than this may show moved mail: dropped
 	opening   *opening             // the folder the user asked for last, while it opens
@@ -459,6 +464,12 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return a.handleMovesDone(m)
 	case moveTickMsg:
 		return a.handleMoveTick(m)
+	case sentMsg:
+		return a.handleSent(m)
+	case sendTickMsg:
+		return a.handleSendTick(m)
+	case sendClockMsg:
+		return a.handleSendClock()
 	case purgeDoneMsg:
 		return a.handlePurgeDone(m)
 	case trashListedMsg:
@@ -526,6 +537,13 @@ func (a *App) handleKey(m tea.KeyPressMsg) tea.Cmd {
 	if _, raw := a.top().(*ComposeScreen); !raw && k == "o" && len(a.top().Keys(a)) > 12 {
 		a.keyPage++
 		return nil
+	}
+	if k == "u" && a.undoSendScreen() {
+		// A message waits to be sent: U takes it back, unless a move
+		// is newer (outbox.go).
+		if cmd, ok := a.undoSend(); ok {
+			return cmd
+		}
 	}
 	if cmd, ok := a.top().HandleKey(a, k, m); ok {
 		return cmd
@@ -632,6 +650,9 @@ func (a *App) quit() tea.Cmd {
 	// server before the stores close.
 	var last func(a *App) tea.Cmd
 	last = func(a *App) tea.Cmd {
+		if len(a.outbox) > 0 {
+			return a.flushSends(last)
+		}
 		if cmd := a.movesCmd(true, true); cmd != nil || a.moving > 0 {
 			a.movesIdle = last
 			return cmd
@@ -844,7 +865,11 @@ func (a *App) statusLine() (above []string, line string, cur int) {
 	}
 	status := a.status
 	if status == "" {
-		// Moves that wait: the line stays until they are done or undone.
+		// Messages and moves that wait: the line stays until they are
+		// done or undone.
+		status = a.sendsHint()
+	}
+	if status == "" {
 		status = a.movesHint()
 	}
 	if status == "" {

@@ -560,7 +560,9 @@ func (ac *Account) isGmail() bool {
 // quits: expunge_on_quit, then empty_trash_on_quit for each account.
 func (a *App) quitSteps(doQuit func(a *App) tea.Cmd) tea.Cmd {
 	a.quitQueue = nil
-	// First the moves that wait (D to Trash, S): quitting does them.
+	// First the messages that wait to be sent, then the moves that wait
+	// (D to Trash, V): quitting does them.
+	a.quitQueue = append(a.quitQueue, func(a *App) tea.Cmd { return a.quitSends() })
 	a.quitQueue = append(a.quitQueue, func(a *App) tea.Cmd { return a.quitMoves() })
 	if mode := a.cfg.General.ExpungeOnQuit; mode == "ask" || mode == "yes" {
 		a.quitQueue = append(a.quitQueue, func(a *App) tea.Cmd { return a.quitExpunge(mode) })

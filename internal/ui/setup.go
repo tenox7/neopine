@@ -307,6 +307,20 @@ var options = []option{
 			c.General.UndoSeconds = &n
 			return nil
 		}},
+	{name: "undo-send-seconds", desc: "seconds U can take back a sent message (it waits); 0 = send at once",
+		get: func(c *config.Config) string { return strconv.Itoa(c.SendWait()) },
+		set: func(c *config.Config, v string) error {
+			if strings.TrimSpace(v) == "" { // D: the default
+				c.General.UndoSendSeconds = nil
+				return nil
+			}
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || n < 0 || n > config.MaxUndoSendSeconds {
+				return fmt.Errorf("want seconds from 0 (off) to %d", config.MaxUndoSendSeconds)
+			}
+			c.General.UndoSendSeconds = &n
+			return nil
+		}},
 	{name: "expunge-on-quit", desc: "at quit, remove for good what you marked deleted in this session (never Trash): no, ask or yes", choices: []string{"no", "ask", "yes"},
 		get: func(c *config.Config) string { return c.General.ExpungeOnQuit },
 		set: func(c *config.Config, v string) error { c.General.ExpungeOnQuit = v; return nil }},

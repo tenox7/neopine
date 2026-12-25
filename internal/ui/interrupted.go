@@ -7,6 +7,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -184,9 +185,10 @@ func interrupted() []string {
 	return list
 }
 
-// composeNew is C: it offers an interrupted message first.
+// composeNew is C: it offers an interrupted message first. A message
+// that waits to be sent is not interrupted: U takes it back.
 func (a *App) composeNew(d *msg.Draft) tea.Cmd {
-	list := interrupted()
+	list := slices.DeleteFunc(interrupted(), a.outboxCopy)
 	if len(list) == 0 {
 		return a.Compose(d, nil)
 	}

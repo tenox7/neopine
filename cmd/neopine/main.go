@@ -215,8 +215,15 @@ func run(cfgPath, mode, charset string, ascii, demo, noProbe bool, debugFile, co
 	os.Stdout.WriteString(app.ImageCleanup())
 	// The program ended without Q (a signal, a lost terminal) while D or
 	// V moves still waited (undo_seconds): try them once. What does not
-	// move stays in its folder. After a panic nothing is tried.
+	// move stays in its folder. After a panic nothing is tried: a
+	// message that waited to be sent keeps its copy (C offers it).
 	if !errors.Is(err, tea.ErrProgramPanic) {
+		// Messages sent with ^X that still waited (undo_send_seconds)
+		// go too: the user sent them. One that does not go keeps its
+		// copy, which C offers at the next start.
+		for _, msg := range app.FinishSends(20 * time.Second) {
+			fmt.Fprintln(os.Stderr, "neopine:", msg)
+		}
 		for _, msg := range app.FinishMoves(5 * time.Second) {
 			fmt.Fprintln(os.Stderr, "neopine:", msg)
 		}

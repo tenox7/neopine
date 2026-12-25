@@ -461,6 +461,14 @@ type accountClosedMsg struct{ old, c *config.Account }
 // replaceAccount saves a changed account. The old connection closes
 // first (it holds the mail cache), then the new one starts.
 func (a *App) replaceAccount(orig, c *config.Account) tea.Cmd {
+	for _, x := range a.accounts {
+		if x.Cfg == orig && a.sendsOf(x) {
+			// Its message goes with the old connection: change the
+			// account when it is sent.
+			a.Error("A message of %q waits to be sent. Save again when it is sent", x.Name())
+			return nil
+		}
+	}
 	for i, x := range a.cfg.Accounts {
 		if x == orig {
 			a.cfg.Accounts[i] = c

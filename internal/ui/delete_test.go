@@ -75,6 +75,10 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 		// right after the key. undo_test.go tests the wait.
 		general = "undo_seconds = 0\n" + general
 	}
+	if !strings.Contains(general, "undo_send_seconds") {
+		// ^X sends at once: outbox_test.go tests the wait.
+		general = "undo_send_seconds = 0\n" + general
+	}
 	toml := "[general]\nconfirm_quit = false\nkeyring = false\n" + general + "\n[[account]]\nname = \"" + t.Name() + "\"\n" + account
 	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
 		t.Fatal(err)
@@ -131,9 +135,9 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 // A command that does not answer in ta.wait is taken for a timer and
 // left alone. A move command is never a timer: while the App says that
 // one runs (App.moving), run waits for the answers of the commands it
-// left. Else a move that is only slow (the race detector, a loaded
-// computer) would go on behind the test, and the test would look at a
-// folder in the middle of a move.
+// left. A send command is the same (App.sending). Else a move that is
+// only slow (the race detector, a loaded computer) would go on behind
+// the test, and the test would look at a folder in the middle of a move.
 func (ta *testApp) run(cmd tea.Cmd) {
 	queue := []tea.Cmd{cmd}
 	var late []chan tea.Msg // the commands that did not answer in time
@@ -153,7 +157,7 @@ func (ta *testApp) run(cmd tea.Cmd) {
 	// lateAnswer waits for one of the commands that were left, while a
 	// move runs. It tells whether an answer came.
 	lateAnswer := func() bool {
-		for end := time.Now().Add(30 * time.Second); ta.a.moving > 0 && len(late) > 0 && time.Now().Before(end); {
+		for end := time.Now().Add(30 * time.Second); (ta.a.moving > 0 || ta.a.sending()) && len(late) > 0 && time.Now().Before(end); {
 			for i, ch := range late {
 				select {
 				case m := <-ch:

@@ -113,7 +113,8 @@ One line per message:
 Moving:   arrows, P/N, - and Space page, Home/End, Tab next new message
 Viewing:  Return or > opens; a double click opens
 Acting:   D delete (moves to Trash; see Setup > Accounts > F)
-          U undo the last D, V or !; on a message marked D: undelete
+          U undo the last D, V or !; on a message marked D: undelete.
+            Just after ^X: U takes the message back (it is not sent)
           X expunge (asks, then removes marked mail for good)
           R reply     F forward     V move to another folder (also S)
           ! report spam: the mail goes to the Junk folder
@@ -219,7 +220,8 @@ Moving:   arrows scroll, Space and - page, Home/End, the mouse wheel
           N and P go to the next and previous message
 Acting:   R reply   F forward   D delete   V move (also S)   * flag
           ! report spam (to Junk; in the Junk folder: not spam, to INBOX)
-          U undo the last D, V or ! (it shows the message again)
+          U undo the last D, V or ! (it shows the message again), or
+            take back the message you just sent (^X)
           E export  | pipe      T take address      W search the text
           @ compose to: a new, empty message to the sender
           ^T mark as unread (^T again: as read).  It stays unread until
@@ -388,6 +390,12 @@ Spelling: a word the spell checker does not know is marked while you
   dictionary.  Setup, K has the color (Composer: misspelled words).
 
   ^X  send     ^O  postpone (to the Drafts folder)     ^C  cancel
+
+Undo send: after ^X the composer closes, and the message waits 10
+  seconds before it goes (undo-send-seconds in Setup > Config; 0 = at
+  once).  The status line counts the seconds.  Until then U takes it
+  back: the message opens again as it was.  Quit sends it at once.  A
+  send that fails opens the message again.
 
 A copy of sent mail goes to the Sent folder (not for Gmail, which keeps
 its own).  Send filters in config.toml can sign or encrypt the text.`
