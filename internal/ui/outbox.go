@@ -33,6 +33,7 @@ type outgoing struct {
 	ac      *Account
 	filter  string // send filter command, "" = none
 	fcc     string // copy to this folder, "" = none
+	raw     []byte // the message made already (signed or encrypted: pgpsend.go)
 	at      time.Time
 	due     time.Time
 	running bool          // the send command was started
@@ -128,7 +129,7 @@ func (a *App) runSend(o *outgoing) tea.Cmd {
 func (o *outgoing) deliver(ctx context.Context) sentMsg {
 	d, ac := o.d, o.ac
 	res := sentMsg{screen: o.s, acct: ac, out: o}
-	if o.filter != "" {
+	if o.filter != "" && o.raw == nil {
 		out, err := plugin.Run(o.filter, d.Body, map[string]string{"SUBJECT": d.Subject})
 		if err != nil {
 			res.err = fmt.Errorf("send filter: %w", err)
@@ -137,10 +138,13 @@ func (o *outgoing) deliver(ctx context.Context) sentMsg {
 		d.Body = out
 		o.filter = "" // a second try must not filter twice
 	}
-	raw, err := d.Build()
-	if err != nil {
-		res.err = err
-		return res
+	raw := o.raw
+	if raw == nil {
+		var err error
+		if raw, err = d.Build(); err != nil {
+			res.err = err
+			return res
+		}
 	}
 	sent, err := deliver(ctx, ac, d, raw, o.fcc)
 	res.err = err

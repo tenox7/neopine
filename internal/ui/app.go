@@ -5,6 +5,7 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -22,10 +23,15 @@ import (
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
 	"github.com/tenox7/neopine/internal/osopen"
+	"github.com/tenox7/neopine/internal/pgp"
 	"github.com/tenox7/neopine/internal/plugin"
 	"github.com/tenox7/neopine/internal/term"
 	"github.com/tenox7/neopine/internal/webimage"
 )
+
+// findGPG finds the gpg program. Tests replace it: no test uses the
+// user's keyring (pgp_test.go gives a keyring of its own).
+var findGPG = pgp.FindGPG
 
 // Version is NeoPine's version, shown in the title bar.
 var Version = "0.1"
@@ -127,6 +133,10 @@ type App struct {
 	webimg  *webimage.Client       // gets web pictures; nil = no web access (tests)
 	unsubs  map[msgKey]*unsubState // the unsubscribe requests of this session (unsub.go)
 	answers map[string]string      // the answers to invitations of this session, by UID (calendar.go)
+	// gpg: PGP (pgp.go); nil = off or not installed. runTerm lends the
+	// terminal to a function (execFunc; tests run it at once).
+	gpg     *pgp.GPG
+	runTerm func(run func(w io.Writer) error, done func(error) tea.Msg) tea.Cmd
 	// open starts another program for a web link or a file (osopen.Open).
 	// Tests give their own: no test starts a browser or a viewer.
 	open         func(target, command string) error
@@ -175,6 +185,10 @@ func New(o Options) *App {
 	a.open = osopen.Open
 	a.webimg = webimage.New()
 	a.spellFind = findSpell
+	a.runTerm = a.execFunc
+	if o.Config.General.PGP != "off" {
+		a.gpg, _ = findGPG(config.Expand(o.Config.General.GPGProgram)) // nil: not installed
+	}
 	if os.Getenv("NEOPINE_TEST_LOCAL_IMAGES") != "" {
 		a.webimg.AllowLocal = true // tests by hand with a picture server on this computer
 	}
@@ -408,6 +422,10 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 	case inviteDoneMsg:
 		a.inviteDone(m)
 		return nil
+	case pgpDoneMsg:
+		return a.pgpDone(m)
+	case cryptoDoneMsg:
+		return a.cryptoDone(m)
 	}
 	switch m := m.(type) {
 	case tea.WindowSizeMsg:

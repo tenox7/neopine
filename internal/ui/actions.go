@@ -25,6 +25,7 @@ type cachedMsg struct {
 	raw    *mail.Message
 	parsed *msg.Parsed
 	imgs   *imageSet // its pictures, when the viewer showed it (images.go)
+	pgp    *pgpState // signed or encrypted: what gpg found (pgp.go)
 }
 
 type msgKey struct {
@@ -75,7 +76,7 @@ func (a *App) handleWithMsg(m withMsgMsg) tea.Cmd {
 		a.Error("Cannot fetch message: %v", m.err)
 		return nil
 	}
-	c := cachedMsg{raw: m.raw, parsed: m.parsed}
+	c := cachedMsg{raw: m.raw, parsed: m.parsed, pgp: m.pgp}
 	cachePut(msgKey{m.acct, m.folder, m.uid}, c)
 	return m.then(a, c)
 }
@@ -155,11 +156,16 @@ func (a *App) markSeen(f *Folder, uid mail.UID) tea.Cmd {
 
 func (a *App) replyTo(f *Folder, uid mail.UID) tea.Cmd {
 	return a.withMessage(f, uid, func(a *App, c cachedMsg) tea.Cmd {
+		if a.notDecrypted(c) {
+			return nil
+		}
 		p := c.parsed
 		build := func(a *App, all, include bool) tea.Cmd {
 			ac := f.acct
 			d := msg.Reply(p, msg.ReplyOptions{All: all, Include: include, Me: a.myAddresses(), From: ac.Address(a.cfg.General)})
-			return a.Compose(d, newReplyInfo(f, uid, p, false))
+			cmd := a.Compose(d, newReplyInfo(f, uid, p, false))
+			a.encryptAnswer(c)
+			return cmd
 		}
 		askAll := func(a *App, include bool) tea.Cmd {
 			others := len(p.To) + len(p.Cc)
@@ -181,8 +187,13 @@ func (a *App) replyTo(f *Folder, uid mail.UID) tea.Cmd {
 
 func (a *App) forward(f *Folder, uid mail.UID) tea.Cmd {
 	return a.withMessage(f, uid, func(a *App, c cachedMsg) tea.Cmd {
+		if a.notDecrypted(c) {
+			return nil
+		}
 		d := msg.Forward(c.parsed, f.acct.Address(a.cfg.General))
-		return a.Compose(d, newReplyInfo(f, uid, c.parsed, true))
+		cmd := a.Compose(d, newReplyInfo(f, uid, c.parsed, true))
+		a.encryptAnswer(c)
+		return cmd
 	})
 }
 

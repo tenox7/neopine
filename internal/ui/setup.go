@@ -281,6 +281,26 @@ var options = []option{
 	{name: "spell-lang", desc: "dictionary of the spell check, as en_GB or pl; empty = the checker chooses, from the locale",
 		get: func(c *config.Config) string { return c.General.SpellLang },
 		set: func(c *config.Config, v string) error { c.General.SpellLang = strings.TrimSpace(v); return nil }},
+	{name: "pgp", desc: "PGP with gpg: auto (on when gpg is installed) or off; counts at the next start", choices: []string{"auto", "off"},
+		get: func(c *config.Config) string {
+			if c.General.PGP == "off" {
+				return "off"
+			}
+			return "auto"
+		},
+		set: func(c *config.Config, v string) error {
+			c.General.PGP = v
+			if v == "auto" {
+				c.General.PGP = ""
+			}
+			return nil
+		}},
+	{name: "pgp-sign", desc: "sign every message with PGP (G in the send question turns it off for one)", choices: []string{"true", "false"},
+		get: func(c *config.Config) string { return boolStr(c.General.PGPSign, false) },
+		set: func(c *config.Config, v string) error { return setBool(&c.General.PGPSign, v) }},
+	{name: "gpg-program", desc: "the gpg program; empty = gpg, else gpg2 (a change counts at the next start)",
+		get: func(c *config.Config) string { return c.General.GPGProgram },
+		set: func(c *config.Config, v string) error { c.General.GPGProgram = strings.TrimSpace(v); return nil }},
 	{name: "attach-reminder", desc: "^X asks first when the text says attached but no file is attached", choices: []string{"true", "false"},
 		get: func(c *config.Config) string { return boolStr(c.General.AttachReminder, true) },
 		set: func(c *config.Config, v string) error { return setBool(&c.General.AttachReminder, v) }},

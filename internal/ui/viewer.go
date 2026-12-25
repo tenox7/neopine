@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
+	"github.com/tenox7/neopine/internal/pgp"
 )
 
 // line kinds in the viewer
@@ -20,11 +22,13 @@ const (
 	lkPart
 	lkRule
 	lkSig
-	lkBoxTop // box edges: text is the whole line
-	lkBox    // a line inside a box: text is the content
-	lkImage  // pre-rendered image cells (ANSI)
-	lkUnsub  // the line of a mailing list: Z, or a click, unsubscribes (unsub.go)
-	lkInvite // the line under the box of an invitation: a click answers (calendar.go)
+	lkBoxTop  // box edges: text is the whole line
+	lkBox     // a line inside a box: text is the content
+	lkImage   // pre-rendered image cells (ANSI)
+	lkUnsub   // the line of a mailing list: Z, or a click, unsubscribes (unsub.go)
+	lkInvite  // the line under the box of an invitation: a click answers (calendar.go)
+	lkPGP     // the PGP line: what the signature check or the decryption found (pgp.go)
+	lkPGPWarn // the same, for a bad signature or a failure
 )
 
 type vline struct {
@@ -161,6 +165,9 @@ func (s *ViewerScreen) load(a *App) tea.Cmd {
 		if s.preview {
 			return nil
 		}
+		if c.pgp.needsTerm() && !c.pgp.tried {
+			return tea.Batch(a.markSeen(s.f, s.uid), a.decryptTerm(s))
+		}
 		return a.markSeen(s.f, s.uid)
 	}
 	return a.fetchCmd(s.f.acct, s.f.name, s.uid)
@@ -172,10 +179,13 @@ func (s *ViewerScreen) Update(a *App, m tea.Msg) tea.Cmd {
 			s.err = fm.err
 			return nil
 		}
-		c := cachedMsg{raw: fm.raw, parsed: fm.parsed, imgs: newImageSet(fm.parsed)}
+		c := cachedMsg{raw: fm.raw, parsed: fm.parsed, imgs: newImageSet(fm.parsed), pgp: fm.pgp}
 		cachePut(msgKey{fm.acct, fm.folder, fm.uid}, c)
 		s.c = &c
 		s.width = 0
+		if c.pgp.needsTerm() && !c.pgp.tried && a.top() == s {
+			return a.decryptTerm(s) // the key needs its passphrase
+		}
 		if s.preview {
 			return nil // the index marks it as read when the user stays on it
 		}
@@ -461,6 +471,14 @@ func (s *ViewerScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkUnsub {
 			return s.unsubscribe(a)
 		}
+		if k := s.top + ev.Y; k < len(s.lines) && (s.lines[k].kind == lkPGP || s.lines[k].kind == lkPGPWarn) && s.c != nil {
+			if st := s.c.pgp; st != nil && st.encrypted && !st.decrypted && !errors.Is(st.err, pgp.ErrNoSecretKey) {
+				if s.preview {
+					return a.viewMessage(s.f.indexOf(s.uid))
+				}
+				return a.decryptTerm(s) // a click tries again
+			}
+		}
 		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkInvite && s.c != nil {
 			_, c := s.c.parsed.Calendar()
 			return a.answerInvite(c, s.f.acct)
@@ -683,6 +701,7 @@ func (s *ViewerScreen) head(a *App, w int, hdr func(name, value string)) {
 		hdr("Subject", p.Subject)
 	}
 	add(lkBody, "")
+	s.pgpHead(a, w) // signed or encrypted (pgp.go)
 	if note := s.unsubNote(a); note != "" {
 		// The message is from a mailing list (unsub.go).
 		add(lkUnsub, "  "+msg.Truncate(note, max(10, w-3), "..."))
@@ -724,6 +743,7 @@ func (s *ViewerScreen) previewHead(a *App, w int) {
 		note := "[ " + strings.Join(more, ", ") + ": Return opens the message ]"
 		s.lines = append(s.lines, vline{kind: lkPart, text: "  " + msg.Truncate(note, max(10, w-3), "...")}, vline{kind: lkBody})
 	}
+	s.pgpHead(a, w)
 }
 
 // previewHidden counts the pictures in the text that the preview will
@@ -815,8 +835,10 @@ func (s *ViewerScreen) renderLine(a *App, row int, selLink string) string {
 			return th.HeaderName.Render(l.name+":") + th.HeaderValue.Render(text[len(l.name)+1:])
 		}
 		return th.HeaderValue.Render(text)
-	case lkPart, lkUnsub, lkInvite:
+	case lkPart, lkUnsub, lkInvite, lkPGP:
 		return th.Section.Render(text)
+	case lkPGPWarn:
+		return th.Error.Render(text)
 	case lkRule, lkBoxTop:
 		return th.Rule.Render(text)
 	case lkBox:

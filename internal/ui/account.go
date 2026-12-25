@@ -195,6 +195,7 @@ type fetchedMsg struct {
 	uid    mail.UID
 	raw    *mail.Message
 	parsed *msg.Parsed
+	pgp    *pgpState // signed or encrypted (pgp.go)
 	err    error
 }
 
@@ -333,6 +334,7 @@ func (a *App) envelopesCmd(f *Folder, uids []mail.UID) tea.Cmd {
 func (a *App) fetchCmd(ac *Account, folder string, uid mail.UID) tea.Cmd {
 	opts := msg.Options{PreferHTML: a.cfg.General.ShowHTML == "prefer-html"}
 	plugins := a.plugins
+	g := a.gpg
 	return func() tea.Msg {
 		ctx, cancel := ctxT()
 		defer cancel()
@@ -341,6 +343,11 @@ func (a *App) fetchCmd(ac *Account, folder string, uid mail.UID) tea.Cmd {
 			return fetchedMsg{acct: ac, folder: folder, uid: uid, err: err}
 		}
 		p, err := msg.Parse(m.Raw, opts)
+		// Signed or encrypted: checked or decrypted now, in the
+		// background (no passphrase question: pgp.go).
+		pctx, pcancel := context.WithTimeout(context.Background(), pgpTimeout)
+		p, st := checkPGP(pctx, g, m.Raw, p, opts, false)
+		pcancel()
 		if err == nil && plugins != nil {
 			if t, ferr := plugins.DisplayFilter(p.Text); ferr != nil {
 				p.Note("[NeoPine: " + ferr.Error() + "]")
@@ -349,7 +356,7 @@ func (a *App) fetchCmd(ac *Account, folder string, uid mail.UID) tea.Cmd {
 				p.ImagesToEnd()
 			}
 		}
-		return fetchedMsg{acct: ac, folder: folder, uid: uid, raw: m, parsed: p, err: err}
+		return fetchedMsg{acct: ac, folder: folder, uid: uid, raw: m, parsed: p, pgp: st, err: err}
 	}
 }
 

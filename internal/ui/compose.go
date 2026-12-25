@@ -66,6 +66,8 @@ type ComposeScreen struct {
 	draft      *msg.Draft
 	rich       bool
 	sending    bool
+	sign       bool        // PGP: sign the message (G in the send question)
+	encrypt    bool        // PGP: encrypt it (E)
 	rows       map[int]int // body row -> visible field index
 	saveID     string      // local copy: interrupted/<saveID>.eml
 	saveKey    string      // what was saved last
@@ -116,6 +118,7 @@ func (a *App) Compose(d *msg.Draft, reply *replyInfo) tea.Cmd {
 			body += "\n\n-- \n" + sig
 		}
 	}
+	s.sign = a.gpg != nil && config.Bool(a.cfg.General.PGPSign, false)
 	s.body = NewEditor(body, a.cfg.General.FillColumn)
 	s.body.flow = config.Bool(a.cfg.General.AutoJustify, true)
 	if len(d.To) > 0 {
@@ -552,6 +555,12 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 	if len(warn) > 0 {
 		ask = strings.Join(warn, " ") + " Send message anyway?"
 	}
+	// PGP (pgpsend.go): G and E turn signing and encryption on and off.
+	if a.gpg != nil {
+		if how := s.pgpWords(); how != "" {
+			ask = strings.TrimSuffix(ask, "?") + ", " + how + "?"
+		}
+	}
 	notSent := func(a *App) {
 		if noFile != "" {
 			s.focusOn("Attchmnt")
@@ -571,41 +580,42 @@ func (s *ComposeScreen) send(a *App) tea.Cmd {
 		if !ac.SavesSent() {
 			fcc = ac.FolderFor(mail.RoleSent)
 		}
-		return a.queueSend(&outgoing{s: s, d: d, ac: ac, filter: filter, fcc: fcc})
+		o := &outgoing{s: s, d: d, ac: ac, filter: filter, fcc: fcc}
+		if a.gpg != nil && (s.sign || s.encrypt) {
+			return a.cryptoSend(o, s.sign, s.encrypt, false)
+		}
+		return a.queueSend(o)
+	}
+	keys := []Key{K("Y", "Yes"), K("N", "No")}
+	if a.gpg != nil {
+		keys = append(keys, K("G", onOff("Sign", s.sign)), K("E", onOff("Encrypt", s.encrypt)))
+	}
+	names := map[string]string{}
+	for i, f := range filters {
+		k := fmt.Sprint(i + 1)
+		keys = append(keys, K(k, f.Name))
+		names[k] = f.Command
 	}
 	if len(filters) > 0 {
-		keys := []Key{K("Y", "Yes"), K("N", "No")}
-		names := map[string]string{}
-		for i, f := range filters {
-			k := fmt.Sprint(i + 1)
-			keys = append(keys, K(k, f.Name))
-			names[k] = f.Command
+		ask += " (or a number to send through a filter)"
+	}
+	a.Choose(ask, keys, func(a *App, k string) tea.Cmd {
+		switch {
+		case k == "y":
+			return doSend(a, "")
+		case names[k] != "":
+			return doSend(a, names[k])
+		case k == "g" && a.gpg != nil:
+			s.sign = !s.sign
+			return s.send(a) // the question again, with the new state
+		case k == "e" && a.gpg != nil:
+			s.encrypt = !s.encrypt
+			return s.send(a)
 		}
-		a.Choose(ask+" (or a number to send through a filter)", keys, func(a *App, k string) tea.Cmd {
-			switch {
-			case k == "y":
-				return doSend(a, "")
-			case names[k] != "":
-				return doSend(a, names[k])
-			}
-			notSent(a)
-			return nil
-		})
-		a.prompt.Default = dflt
+		notSent(a)
 		return nil
-	}
-	a.prompt = &Prompt{
-		Label:   ask,
-		Choices: []Key{K("Y", "Yes"), K("N", "No")},
-		Default: dflt,
-		Done: func(a *App, v string, ok bool) tea.Cmd {
-			if ok && v == "y" {
-				return doSend(a, "")
-			}
-			notSent(a)
-			return nil
-		},
-	}
+	})
+	a.prompt.Default = dflt
 	return nil
 }
 
@@ -844,6 +854,9 @@ func (s *ComposeScreen) View(a *App, w, h int) []string {
 		out = append(out, th.HeaderName.Render(label)+value)
 	}
 	sep := "----- Message Text -----"
+	if how := s.pgpWords(); how != "" {
+		sep = "----- Message Text (" + how + ") -----"
+	}
 	if s.sending {
 		sep = "----- Sending... -----"
 	}

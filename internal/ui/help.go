@@ -262,6 +262,13 @@ Lists:    a message of a mailing list has the line "[ Mailing list:
           the list in the browser.  Use it for newsletters.  Do not
           use it for spam: it tells the sender that your address works.
 
+PGP:      a signed or encrypted message has a line under its header
+          that tells what gpg found: a good signature and who signed,
+          a BAD signature (the text was changed), a key that is not in
+          your keyring.  An encrypted message is decrypted when it
+          opens; when your key needs its passphrase, gpg gets the
+          terminal and asks.  A click on the line tries again.
+
 Invites:  a message with an invitation (calendar data) shows a box
           under its header: what, when (in your own time), where, who.
           > and Return on its part, or a click on the line under the
@@ -398,6 +405,16 @@ Spelling: a word the spell checker does not know is marked while you
   dictionary.  Setup, K has the color (Composer: misspelled words).
 
   ^X  send     ^O  postpone (to the Drafts folder)     ^C  cancel
+
+PGP: when gpg is installed, the send question has G (sign) and E
+  (encrypt).  NeoPine uses your keys in gpg's keyring and never asks the
+  network for a key.  E encrypts to every recipient and to you, so you
+  can read the copy in Sent; it needs a key of each recipient.  A Bcc
+  recipient is not named in the encrypted message.  When your key needs
+  its passphrase, gpg gets the terminal and asks.  The subject is not
+  encrypted, and a postponed message is saved as you wrote it.  An
+  answer to an encrypted message is encrypted too.  Setup, C: pgp,
+  pgp-sign (sign every message), gpg-program.
 
 Attachment reminder: when your text says "attached" (or a word like it
   in another language) and the message has no file, ^X asks first, and

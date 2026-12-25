@@ -51,6 +51,13 @@ type General struct {
 	SpellCheck *bool  `toml:"spell_check"`
 	SpellLang  string `toml:"spell_lang"`
 
+	// PGP: "off" turns PGP off; else NeoPine uses gpg when it is
+	// installed (GPGProgram: its path; "" = gpg, else gpg2). PGPSign:
+	// every message is signed, unless G in the send question says no.
+	PGP        string `toml:"pgp"`
+	GPGProgram string `toml:"gpg_program"`
+	PGPSign    *bool  `toml:"pgp_sign"`
+
 	// AttachReminder: ^X asks first when the text says "attached" (or
 	// another of AttachWords) and the message has no file (default on).
 	// AttachWords: a word of the text that begins with one of these;

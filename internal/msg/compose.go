@@ -83,6 +83,9 @@ type Draft struct {
 	// 6047). CalendarMethod is its method (REPLY). No attachments then.
 	Calendar       []byte
 	CalendarMethod string
+	// QP: the text goes quoted-printable also when it is 7bit, so no
+	// line changes on the way (a signed message: trailing spaces).
+	QP bool
 }
 
 // Recipients returns every envelope recipient (To, Cc and Bcc).
@@ -151,7 +154,7 @@ func (d *Draft) Build() ([]byte, error) {
 	textHeader := func() gomail.InlineHeader {
 		var th gomail.InlineHeader
 		th.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
-		if is7bit(body) && maxLine(body) <= 998 {
+		if is7bit(body) && maxLine(body) <= 998 && !d.QP {
 			th.Set("Content-Transfer-Encoding", "7bit")
 		} else {
 			th.Set("Content-Transfer-Encoding", "quoted-printable")

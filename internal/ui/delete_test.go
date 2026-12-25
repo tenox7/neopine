@@ -108,6 +108,7 @@ func newTestAppWith(t *testing.T, general, account string, wait time.Duration) *
 	a.purgeSync = true // the test helper drops slow commands
 	a.webimg = nil     // no test asks the web for pictures (viewer_images_test.go gives a local server)
 	a.spellFind = nil  // no test starts a spell checker (spell_test.go gives one that starts nothing)
+	a.gpg = nil        // no test uses the user's keyring (findGPG is off in tests too)
 	a.noTimers = wait > time.Second
 	ta := &testApp{t: t, a: a, ac: a.accounts[0], wait: wait}
 	a.open = ta.openOther // no test starts a browser or a viewer
