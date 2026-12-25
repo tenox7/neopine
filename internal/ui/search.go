@@ -248,6 +248,11 @@ func (sa *searchAcct) ownStore(ctx context.Context, env backend.Env) (mail.Store
 	if err != nil {
 		return nil, err
 	}
+	// The search only reads: EXAMINE, not SELECT, so the server changes
+	// nothing (\Recent stays for the programs that show new mail by it).
+	if ex, ok := st.(mail.Examiner); ok {
+		ex.Examine()
+	}
 	cctx, cancel := context.WithTimeout(ctx, netTimeout)
 	defer cancel()
 	if err := st.Connect(cctx); err != nil {

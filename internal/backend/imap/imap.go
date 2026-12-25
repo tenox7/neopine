@@ -51,7 +51,12 @@ type Store struct {
 	// sizeRefused: it said so and then did not know the command.
 	statusSize  atomic.Bool
 	sizeRefused atomic.Bool
+	// examine: folders open read-only (EXAMINE, mail.Examiner).
+	examine atomic.Bool
 }
+
+// Examine makes the store open every folder read-only (mail.Examiner).
+func (s *Store) Examine() { s.examine.Store(true) }
 
 // namespace is the server's personal namespace (RFC 2342). Some servers
 // (Courier; Cyrus with altnamespace off) keep every folder under "INBOX."
@@ -235,7 +240,7 @@ func (s *Store) selectLocked(ctx context.Context, c *imapclient.Client, folder s
 		return nil
 	}
 	s.selected = ""
-	data, err := c.Select(s.full(folder), nil).Wait()
+	data, err := c.Select(s.full(folder), &imap.SelectOptions{ReadOnly: s.examine.Load()}).Wait()
 	if err != nil {
 		return err
 	}
@@ -493,7 +498,7 @@ func (s *Store) Open(ctx context.Context, folder string) (*mail.FolderState, err
 	st := &mail.FolderState{Name: folder, Flags: map[mail.UID]mail.Flags{}}
 	err := s.do(ctx, "", func(c *imapclient.Client) error {
 		s.selected = ""
-		data, err := c.Select(s.full(folder), nil).Wait()
+		data, err := c.Select(s.full(folder), &imap.SelectOptions{ReadOnly: s.examine.Load()}).Wait()
 		if err != nil {
 			return err
 		}

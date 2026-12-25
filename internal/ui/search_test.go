@@ -28,6 +28,7 @@ type searchRec struct {
 	connects  map[int]int
 	closes    map[int]int
 	searched  map[int][]string
+	examined  map[int]bool  // Examine was called before Connect
 	noConnect bool          // a store of the search cannot connect
 	fail      string        // a folder whose search fails
 	gate      chan struct{} // when set: a search waits for it, or for its end
@@ -36,7 +37,7 @@ type searchRec struct {
 var searchRecs sync.Map // account name -> *searchRec
 
 func searchRecOf(name string) *searchRec {
-	r, _ := searchRecs.LoadOrStore(name, &searchRec{connects: map[int]int{}, closes: map[int]int{}, searched: map[int][]string{}})
+	r, _ := searchRecs.LoadOrStore(name, &searchRec{connects: map[int]int{}, closes: map[int]int{}, searched: map[int][]string{}, examined: map[int]bool{}})
 	return r.(*searchRec)
 }
 
@@ -61,6 +62,16 @@ func init() {
 		r.stores++
 		return &searchStore{Store: st, rec: r, n: r.stores}, nil
 	})
+}
+
+// Examine records the call (mail.Examiner): the search opens folders
+// read-only.
+func (s *searchStore) Examine() {
+	s.rec.mu.Lock()
+	defer s.rec.mu.Unlock()
+	if s.rec.connects[s.n] == 0 {
+		s.rec.examined[s.n] = true
+	}
 }
 
 func (s *searchStore) Connect(ctx context.Context) error {
@@ -438,9 +449,14 @@ func TestSearchOwnStore(t *testing.T) {
 	s := ta.searchFor("coast")
 	rec.mu.Lock()
 	stores, connects, closes, own, asked := rec.stores, rec.connects[2], rec.closes[2], len(rec.searched[2]), len(rec.searched[1])
+	examined, accountExamined := rec.examined[2], rec.examined[1]
 	rec.mu.Unlock()
 	if stores != 2 || connects != 1 || closes != 1 || own != s.r.folders || asked != 0 {
 		t.Fatalf("%d stores; the second: %d connects, %d closes, %d of %d folders; the account's store: %d", stores, connects, closes, own, s.r.folders, asked)
+	}
+	// The search's own store reads only: EXAMINE. The account's is not.
+	if !examined || accountExamined {
+		t.Fatalf("examine: the search's store %v, the account's %v", examined, accountExamined)
 	}
 	if want := ta.trueHits("coast"); !slices.Equal(s.keys(), want) {
 		t.Fatalf("found %q, want %q", s.keys(), want)

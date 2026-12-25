@@ -3,9 +3,11 @@ package imap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -386,5 +388,41 @@ func TestNamespaceNames(t *testing.T) {
 	}
 	if (&Store{}).full("Sent") != "Sent" {
 		t.Error("before connect: name changed")
+	}
+}
+
+// A store that only reads opens its folders with EXAMINE, never SELECT.
+func TestExamine(t *testing.T) {
+	s := startServer(t, rev1Caps)
+	var mu sync.Mutex
+	var trace strings.Builder
+	s.env.Debug = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(&trace, format+"\n", args...)
+	}
+	s.Examine()
+	ctx := context.Background()
+	if err := s.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := s.Search(ctx, "INBOX", mail.Query{Text: "coffee"})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search: %v %v", hits, err)
+	}
+	if _, err := s.Search(ctx, "Archive", mail.Query{Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Envelopes(ctx, "INBOX", hits); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(ctx, "INBOX"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	text := trace.String()
+	mu.Unlock()
+	if strings.Contains(text, " SELECT ") || strings.Count(text, " EXAMINE ") < 2 {
+		t.Fatalf("protocol:\n%s", text)
 	}
 }

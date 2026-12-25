@@ -57,6 +57,15 @@ type ReadOnlyStore interface {
 	ReadOnly() bool
 }
 
+// Examiner is an optional Store interface: Examine makes the store open
+// every folder read-only (IMAP EXAMINE). A store that only reads (the
+// search of all folders) then changes nothing on the server, also not
+// the \Recent flag that other programs show as new mail. Call it before
+// Connect. A call that changes mail fails on such a store.
+type Examiner interface {
+	Examine()
+}
+
 // Watcher is an optional Store interface: it blocks until ctx is done and
 // calls changed whenever the folder may have changed (IMAP IDLE).
 type Watcher interface {
