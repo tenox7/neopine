@@ -654,7 +654,9 @@ func (p *Parsed) chooseBody(opts Options) {
 		if htmlPart == part && p.Body != nil && p.Body.Type == "text/plain" {
 			continue
 		}
-		if alt[part] {
+		// An invitation in the alternative stays in the list: it is
+		// answered from there, and can be saved.
+		if alt[part] && !IsCalendar(part) {
 			continue
 		}
 		p.Attachments = append(p.Attachments, part)

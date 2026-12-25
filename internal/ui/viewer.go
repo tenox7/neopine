@@ -24,6 +24,7 @@ const (
 	lkBox    // a line inside a box: text is the content
 	lkImage  // pre-rendered image cells (ANSI)
 	lkUnsub  // the line of a mailing list: Z, or a click, unsubscribes (unsub.go)
+	lkInvite // the line under the box of an invitation: a click answers (calendar.go)
 )
 
 type vline struct {
@@ -460,6 +461,10 @@ func (s *ViewerScreen) Mouse(a *App, ev MouseEvent) tea.Cmd {
 		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkUnsub {
 			return s.unsubscribe(a)
 		}
+		if s.top+ev.Y < len(s.lines) && s.lines[s.top+ev.Y].kind == lkInvite && s.c != nil {
+			_, c := s.c.parsed.Calendar()
+			return a.answerInvite(c, s.f.acct)
+		}
 	}
 	s.clamp()
 	return nil
@@ -683,6 +688,7 @@ func (s *ViewerScreen) head(a *App, w int, hdr func(name, value string)) {
 		add(lkUnsub, "  "+msg.Truncate(note, max(10, w-3), "..."))
 		add(lkBody, "")
 	}
+	s.inviteHead(a, w) // calendar data: an invitation (calendar.go)
 	if len(p.Attachments) > 0 {
 		var rows []string
 		if p.Body != nil {
@@ -809,7 +815,7 @@ func (s *ViewerScreen) renderLine(a *App, row int, selLink string) string {
 			return th.HeaderName.Render(l.name+":") + th.HeaderValue.Render(text[len(l.name)+1:])
 		}
 		return th.HeaderValue.Render(text)
-	case lkPart, lkUnsub:
+	case lkPart, lkUnsub, lkInvite:
 		return th.Section.Render(text)
 	case lkRule, lkBoxTop:
 		return th.Rule.Render(text)

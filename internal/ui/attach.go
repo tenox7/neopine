@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/tenox7/neopine/internal/ical"
 	"github.com/tenox7/neopine/internal/msg"
 	"github.com/tenox7/neopine/internal/osopen"
 	"github.com/tenox7/neopine/internal/plugin"
@@ -148,6 +149,12 @@ func (s *AttachScreen) View(a *App, w, h int) []string {
 func (a *App) viewPart(p *msg.Part, of *Account) tea.Cmd {
 	if p == nil {
 		return nil
+	}
+	if msg.IsCalendar(p) && len(p.Body) <= ical.MaxSize {
+		// An invitation: Return answers it (calendar.go).
+		if c, err := ical.Read(p.Body); err == nil && c.Method == "REQUEST" {
+			return a.answerInvite(c, of)
+		}
 	}
 	switch {
 	case isMessagePart(p):

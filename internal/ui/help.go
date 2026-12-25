@@ -262,6 +262,14 @@ Lists:    a message of a mailing list has the line "[ Mailing list:
           the list in the browser.  Use it for newsletters.  Do not
           use it for spam: it tells the sender that your address works.
 
+Invites:  a message with an invitation (calendar data) shows a box
+          under its header: what, when (in your own time), where, who.
+          > and Return on its part, or a click on the line under the
+          box, ask Accept, Maybe or Decline.  The answer goes as a
+          mail to the organizer, with a copy in Sent.  NeoPine has no
+          calendar of its own: put the event in yours (S saves the
+          .ics file in the attachment list).
+
 Outlook:  the files in a winmail.dat (the form in which Outlook and
           Exchange can send a message) show as attachments of their
           own.  A winmail.dat with no files stays as it is: Return on

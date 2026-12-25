@@ -124,8 +124,9 @@ type App struct {
 	hitWanted  *searchHit
 
 	// Pictures in the message text: images.go.
-	webimg *webimage.Client       // gets web pictures; nil = no web access (tests)
-	unsubs map[msgKey]*unsubState // the unsubscribe requests of this session (unsub.go)
+	webimg  *webimage.Client       // gets web pictures; nil = no web access (tests)
+	unsubs  map[msgKey]*unsubState // the unsubscribe requests of this session (unsub.go)
+	answers map[string]string      // the answers to invitations of this session, by UID (calendar.go)
 	// open starts another program for a web link or a file (osopen.Open).
 	// Tests give their own: no test starts a browser or a viewer.
 	open         func(target, command string) error
@@ -403,6 +404,9 @@ func (a *App) update(m tea.Msg) tea.Cmd {
 		return nil
 	case unsubDoneMsg:
 		a.unsubDone(m)
+		return nil
+	case inviteDoneMsg:
+		a.inviteDone(m)
 		return nil
 	}
 	switch m := m.(type) {

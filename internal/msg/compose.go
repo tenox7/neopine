@@ -78,6 +78,11 @@ type Draft struct {
 	Headers     map[string]string // extra headers (X-Mailer etc.)
 	Date        time.Time
 	MessageID   string
+	// Calendar: calendar data that goes with the text, as the other
+	// half of a multipart/alternative (an answer to an invitation, RFC
+	// 6047). CalendarMethod is its method (REPLY). No attachments then.
+	Calendar       []byte
+	CalendarMethod string
 }
 
 // Recipients returns every envelope recipient (To, Cc and Bcc).
@@ -152,6 +157,45 @@ func (d *Draft) Build() ([]byte, error) {
 			th.Set("Content-Transfer-Encoding", "quoted-printable")
 		}
 		return th
+	}
+
+	if len(d.Calendar) > 0 {
+		if len(d.Attachments) > 0 {
+			return nil, fmt.Errorf("a message with calendar data cannot have attachments")
+		}
+		iw, err := gomail.CreateInlineWriter(&buf, h)
+		if err != nil {
+			return nil, err
+		}
+		pw, err := iw.CreatePart(textHeader())
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.WriteString(pw, body); err != nil {
+			return nil, err
+		}
+		pw.Close()
+		var ch gomail.InlineHeader
+		ch.SetContentType("text/calendar", map[string]string{"charset": "utf-8", "method": d.CalendarMethod})
+		// Line ends as in the text: the transport makes them CRLF.
+		cal := strings.ReplaceAll(string(d.Calendar), "\r\n", "\n")
+		if is7bit(cal) && maxLine(cal) <= 998 {
+			ch.Set("Content-Transfer-Encoding", "7bit")
+		} else {
+			ch.Set("Content-Transfer-Encoding", "quoted-printable")
+		}
+		cw, err := iw.CreatePart(ch)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.WriteString(cw, cal); err != nil {
+			return nil, err
+		}
+		cw.Close()
+		if err := iw.Close(); err != nil {
+			return nil, err
+		}
+		return buf.Bytes(), nil
 	}
 
 	if len(d.Attachments) == 0 {
