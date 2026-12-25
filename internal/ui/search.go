@@ -425,7 +425,7 @@ func (a *App) showHit(h searchHit) tea.Cmd {
 	if f.filter != nil && !f.passes(uid) && slices.Contains(f.state.UIDs, uid) {
 		f.SetFilter("") // the filter of the index hides it
 	}
-	if f.indexOf(uid) < 0 {
+	if f.show(uid) < 0 { // show: a collapsed thread opens
 		a.Error("The message is not in %q any more", h.folder)
 		return nil
 	}
@@ -459,7 +459,7 @@ func (a *App) handleHitCheck(m hitCheckMsg) tea.Cmd {
 		a.Error("%q changed since the search: F searches again", h.folder)
 		return nil
 	}
-	i := f.indexOf(h.env.UID)
+	i := f.show(h.env.UID)
 	if i < 0 {
 		a.Error("The message is not in %q any more", h.folder)
 		return nil

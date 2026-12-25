@@ -33,6 +33,14 @@ type Folder struct {
 	// is still on it. The preview pane does not mark it read again
 	// before the cursor has left it. 0 = none.
 	keepNew mail.UID
+	// The thread sort (thread.go). tree: the place of each message in
+	// its thread, nil when the index shows no threads. folds: the
+	// replies a collapsed thread hides; collapsed: those threads, by
+	// their first message. reveal: messages the next resort must show.
+	tree      map[mail.UID]*treeNode
+	folds     map[mail.UID]bool
+	collapsed map[mail.UID]bool
+	reveal    map[mail.UID]bool
 }
 
 // NewFolder makes the model of a freshly opened folder.
@@ -162,6 +170,7 @@ func (f *Folder) Reload(st *mail.FolderState) int {
 		f.hidden = nil
 		f.flags = map[mail.UID]mail.Flags{}
 		f.marked = map[mail.UID]bool{}
+		f.collapsed = nil
 		if f.filter != nil {
 			f.filter.hits = nil // the answer of the server named other messages
 		}
@@ -223,6 +232,15 @@ func (f *Folder) resort() {
 		}
 	}
 	f.sorted = false
+	f.tree, f.folds = nil, nil
+	if f.sortBy == "thread" {
+		if f.haveAll() {
+			f.threadSort(f.order) // it reverses too: the replies stay under their message
+		}
+		f.reveal = nil
+		return
+	}
+	f.reveal = nil
 	if f.needsAll() && f.haveAll() {
 		key := func(e *mail.Envelope) string {
 			switch f.sortBy {
@@ -404,6 +422,7 @@ func (f *Folder) Unhide(uids []mail.UID, focus bool) int {
 	if n == 0 {
 		return 0
 	}
+	f.reveal = back // a collapsed thread shows what came back
 	f.resort()
 	f.cur = min(max(0, f.cur), max(0, len(f.order)-1))
 	if i := f.indexOf(cur); i >= 0 {

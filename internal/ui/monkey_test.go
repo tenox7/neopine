@@ -79,6 +79,8 @@ type monkeyRun struct {
 	// Counts for the log: events with a move that waits, undos, moves done.
 	waited, undone, moved int
 	filtered              int // events with a filter on the index
+	threads               int // events with the index in threads
+	folded                int // events with a collapsed thread
 	dropped               int // events with a dropped file in the message that is written
 	// files: message files of the command line; a new App gets them too.
 	files []string
@@ -108,6 +110,10 @@ func monkey(t *testing.T, seed uint64, steps int) {
 	}
 	if seed%4 >= 2 {
 		general += "preview_side = \"right\"\n"
+	}
+	// Half of the seeds start in the thread sort; H collapses threads.
+	if seed/7%2 == 0 {
+		general += "sort = \"thread\"\n"
 	}
 	m.drop = filepath.Join(t.TempDir(), "dropped file.txt")
 	if err := os.WriteFile(m.drop, []byte("a dropped file"), 0o600); err != nil {
@@ -144,7 +150,7 @@ func monkey(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	m.checkMail()
-	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter, %d with a dropped file attached", m.undo, m.waited, m.undone, m.moved, m.filtered, m.dropped)
+	t.Logf("undo %v: %d events with a waiting move, %d with an undo, %d with a move done, %d with a filter, %d with threads, %d with a collapsed thread, %d with a dropped file attached", m.undo, m.waited, m.undone, m.moved, m.filtered, m.threads, m.folded, m.dropped)
 }
 
 // start makes a new App on the same demo store (stores are kept by
@@ -248,6 +254,21 @@ func (m *monkeyRun) event() {
 		// old timer fires.
 		s := m.ta.a.top().(*IndexScreen)
 		msg = previewTickMsg{seq: s.pvSeq - r.IntN(2), uid: m.preview().uid, read: true}
+	case m.threadIndex() != nil && r.IntN(12) == 0:
+		// H on a message of a thread with replies, so threads collapse
+		// and expand often (a random key rarely lands on one).
+		if f := m.threadIndex(); r.IntN(2) == 0 {
+			var in []int
+			for i, u := range f.order {
+				if t := f.tree[f.rootOf(u)]; t != nil && t.size > 1 {
+					in = append(in, i)
+				}
+			}
+			if len(in) > 0 {
+				f.cur = in[r.IntN(len(in))]
+			}
+		}
+		msg = tea.KeyPressMsg{Code: 'h', Text: "h"}
 	case n < 40:
 		c := monkeyCmds[r.IntN(len(monkeyCmds))]
 		msg = tea.KeyPressMsg{Code: c, Text: string(c)}
@@ -429,15 +450,78 @@ func (m *monkeyRun) checkHidden() {
 	// The filter (the / key): the index has every message that the
 	// filter lets in and that no move hides, and no other. With no
 	// filter that is every message of the folder.
+	// A collapsed thread (H) hides its replies, and only them.
 	for _, u := range f.state.UIDs {
-		if want := !f.hidden[u] && f.passes(u); want != shown[u] {
-			m.fail("message %d: in the index %v, want %v (filter %+v)", u, shown[u], want, f.filter)
+		if want := !f.hidden[u] && f.passes(u) && !f.folds[u]; want != shown[u] {
+			m.fail("message %d: in the index %v, want %v (filter %+v, folded %v)", u, shown[u], want, f.filter, f.folds[u])
 		}
 	}
 	if f.filter != nil {
 		m.filtered++
-	} else if f.Count() != f.total() {
-		m.fail("no filter, and the index shows %d of %d messages", f.Count(), f.total())
+	} else if f.Count() != f.total()-len(f.folds) {
+		m.fail("no filter, and the index shows %d of %d messages (%d folded)", f.Count(), f.total(), len(f.folds))
+	}
+	m.checkThreads(f)
+}
+
+// threadIndex is the open folder when the index is on top and shows
+// threads.
+func (m *monkeyRun) threadIndex() *Folder {
+	s, ok := m.ta.a.top().(*IndexScreen)
+	if f := m.ta.a.folder; ok && !s.inFolders && m.ta.a.prompt == nil && f != nil && f.threaded() {
+		return f
+	}
+	return nil
+}
+
+// checkThreads: in the thread sort every reply is after its message and
+// inside its thread, and a thread hides replies only while it is
+// collapsed.
+func (m *monkeyRun) checkThreads(f *Folder) {
+	if f.sortBy == "thread" && f.haveAll() != f.threaded() {
+		m.fail("thread sort: all headers %v, threads %v", f.haveAll(), f.threaded())
+	}
+	if !f.threaded() {
+		if len(f.folds) > 0 {
+			m.fail("%d messages folded with no threads", len(f.folds))
+		}
+		return
+	}
+	m.threads++
+	if len(f.folds) > 0 {
+		m.folded++
+	}
+	at := map[mail.UID]int{}
+	for i, u := range f.order {
+		at[u] = i
+	}
+	for i, u := range f.order {
+		t := f.tree[u]
+		if t == nil {
+			m.fail("message %d shows with no place in a thread", u)
+			continue
+		}
+		if t.parent == 0 {
+			continue
+		}
+		p, ok := at[t.parent]
+		if !ok || p >= i {
+			m.fail("reply %d at %d, its message %d at %d (shown %v)", u, i, t.parent, p, ok)
+		}
+		if f.tree[t.parent] == nil || f.tree[t.parent].depth != t.depth-1 {
+			m.fail("reply %d: depth %d under a message of another depth", u, t.depth)
+		}
+		// Between a message and its reply only the thread itself.
+		for j := p + 1; j < i; j++ {
+			if f.rootOf(f.order[j]) != f.rootOf(u) {
+				m.fail("message %d of another thread between %d and its reply %d", f.order[j], t.parent, u)
+			}
+		}
+	}
+	for u := range f.folds {
+		if !f.collapsed[f.rootOf(u)] {
+			m.fail("message %d is folded, its thread is not collapsed", u)
+		}
 	}
 }
 

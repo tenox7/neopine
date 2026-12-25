@@ -83,6 +83,7 @@ func (s *IndexScreen) Keys(a *App) []Key {
 		K("U", "Undelete"), K("R", "Reply"), K("F", "Forward"),
 		K("M", "Main Menu"), K("C", "Compose"), K("V", "Move"), K("X", "Expunge"),
 		K("*", "Flag"), K("^T", "Read/Unread"), K(":", "Mark"), K("W", "WhereIs"), K("$", "SortIndex"),
+		K("H", threadKeyName(a.folder)),
 		K("T", "TakeAddr"), K("E", "Export"), K("|", "Pipe"), K("G", "GotoFldr"),
 		K("Tab", "NextNew"), K("[", "PrevFldr"), K("]", "NextFldr"),
 		K("=", "Preview"), K("\\", "FldrPane"), K("~", "Layout"),
@@ -217,6 +218,8 @@ func (s *IndexScreen) HandleKey(a *App, k string, m tea.KeyPressMsg) (tea.Cmd, b
 		return a.whereIs(f, s), true
 	case "/":
 		return a.filterIndex(f), true
+	case "h":
+		return a.toggleThread(f), true
 	case "$":
 		return a.sortPrompt(f), true
 	case "=":
@@ -413,6 +416,9 @@ func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
 	e := f.EnvAt(i)
 	fl := f.Flags(uid)
 	mark, toMe, status, flag := indexMarks(a, f, uid, e, fl)
+	if f.foldedUnseen(uid) && !fl.Has(mail.FlagDeleted) {
+		status = th.Icons.New // a collapsed thread hides unread mail
+	}
 	marks := mark + toMe + status + flag
 	if e == nil {
 		if sel != nil {
@@ -435,7 +441,8 @@ func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
 	if e.Attachment {
 		subj = th.Icons.Attach + " " + subj
 	}
-	subj = msg.Truncate(subj, max(0, w-6), th.Icons.More)
+	tree := f.treePrefix(uid, th.Icons)
+	subj = msg.Truncate(tree+subj, max(0, w-6), th.Icons.More)
 	if sel != nil {
 		return []string{
 			sel.Render(msg.Pad(marks+" "+from+" "+date, w)),
@@ -459,8 +466,17 @@ func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
 	}
 	return []string{
 		mark + toMe + st + fg + " " + base.Render(from) + " " + th.Dim.Render(date),
-		"     " + base.Render(subj),
+		"     " + treeSubject(th, base, tree, subj),
 	}
+}
+
+// treeSubject draws a subject that starts with the lines of the thread
+// tree: the lines dim, the subject in its style.
+func treeSubject(th *Theme, base lipgloss.Style, tree, subj string) string {
+	if rest, ok := strings.CutPrefix(subj, tree); ok && tree != "" {
+		return th.Dim.Render(tree) + base.Render(rest)
+	}
+	return base.Render(subj)
 }
 
 // The column of the sender's name in the one-line index. Names are
@@ -567,6 +583,9 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 		}
 		return line
 	}
+	if f.foldedUnseen(uid) && !fl.Has(mail.FlagDeleted) {
+		status = th.Icons.New // a collapsed thread hides unread mail
+	}
 	date := indexDate(a, e.Date)
 	size := "(" + humanSize(e.Size) + ")"
 	from := e.FromDisplay()
@@ -583,7 +602,8 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	if e.Attachment {
 		subj = th.Icons.Attach + " " + subj
 	}
-	subj = msg.Truncate(subj, subjw, th.Icons.More)
+	tree := f.treePrefix(uid, th.Icons)
+	subj = msg.Truncate(tree+subj, subjw, th.Icons.More)
 
 	base := th.Normal
 	switch {
@@ -605,7 +625,7 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 		fg = th.Flagged.Render(flag)
 	}
 	line := mark + toMe + st + fg + " " + th.Dim.Render(num+msg.Pad(date, 7)) + " " +
-		base.Render(from) + " " + th.Dim.Render(msg.PadLeft(size, 7)) + " " + base.Render(subj)
+		base.Render(from) + " " + th.Dim.Render(msg.PadLeft(size, 7)) + " " + treeSubject(th, base, tree, subj)
 	return line
 }
 

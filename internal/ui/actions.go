@@ -640,9 +640,9 @@ func (a *App) handleSearch(m searchDoneMsg) {
 }
 
 func (a *App) sortPrompt(f *Folder) tea.Cmd {
-	keys := []Key{K("A", "Arrival"), K("D", "Date"), K("S", "Subject"), K("F", "From"), K("Z", "siZe"), K("R", "Reverse")}
+	keys := []Key{K("A", "Arrival"), K("D", "Date"), K("S", "Subject"), K("F", "From"), K("Z", "siZe"), K("T", "Thread"), K("R", "Reverse")}
 	a.Choose("Choose type of sort, or 'R' to reverse current sort:", keys, func(a *App, k string) tea.Cmd {
-		by := map[string]string{"a": "arrival", "d": "date", "s": "subject", "f": "from", "z": "size"}[k]
+		by := map[string]string{"a": "arrival", "d": "date", "s": "subject", "f": "from", "z": "size", "t": "thread"}[k]
 		if k == "r" {
 			f.SetSort(f.sortBy, !f.reverse)
 		} else {

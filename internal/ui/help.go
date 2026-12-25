@@ -123,6 +123,7 @@ Acting:   D delete (moves to Trash; see Setup > Accounts > F)
           @ compose to: a new, empty message to the sender
           W search (headers here, then the server)    $ sort
           / filter: show only the messages that have a text
+          H collapse or expand a thread (sort by thread: $, then T)
           G go to another folder      ^R check for new mail now
 
 When messages are marked, D, U, V, !, * and ^T work on all of them.
@@ -139,6 +140,15 @@ Return keeps the filter and also asks the server, which looks in the
 text of the messages too.  / again changes the filter.  Esc, or a
 filter with no text, shows all messages again.  The commands work on
 the messages the index shows.
+
+Threads:  $, then T sorts by thread.  A reply is under the message it
+answers, with the lines of a tree before its subject.  A reply to a
+message that is not in the folder goes under the oldest message with the
+same subject.  The thread with the newest mail is last.  H collapses the
+thread under the cursor to one line, "[+3] Subject" (N: it hides unread
+mail), and expands it again.  The commands work on the lines you see: on
+a collapsed thread only on its first message, and X does not expunge the
+replies it hides.
 
 Spam:  ! marks the mail as junk for the server ($Junk) and moves it to
 the Junk folder.  A server can learn from that; which servers do is

@@ -121,7 +121,7 @@ type General struct {
 	// chooses. The ( and ) keys in the index and the mouse set it.
 	NameWidth     int    `toml:"name_width"`
 	DateFormat    string `toml:"date_format"`    // index date format, Go layout
-	SortOrder     string `toml:"sort"`           // arrival | date | subject | from (reverse- prefix)
+	SortOrder     string `toml:"sort"`           // arrival | date | subject | from | size | thread (reverse- prefix)
 	InitialScreen string `toml:"initial_screen"` // main | index | folders
 	Debug         string `toml:"debug_log"`      // file for protocol debug logs
 }

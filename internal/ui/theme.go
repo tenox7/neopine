@@ -48,7 +48,10 @@ type Icons struct {
 	Account, Bullet, More, HLine                                     string
 	// BarFull and BarEmpty are the two cells of a progress bar.
 	BarFull, BarEmpty string
-	Menu              map[string]string
+	// The tree of the thread sort: a reply, the last reply, a line that
+	// goes on below, no line (each one or two cells and a space).
+	TreeMid, TreeEnd, TreeBar, TreeGap string
+	Menu                               map[string]string
 }
 
 var (
@@ -56,17 +59,20 @@ var (
 		New: "●", Deleted: "✗", Answered: "↩", Forwarded: "→", Flagged: "★", Attach: "📎", Marked: "✔", ToMe: "+",
 		Inbox: "📥", Sent: "📤", Drafts: "📄", Trash: "🚮", Junk: "🚫", Archive: "📦", Folder: "📁", Container: "📂",
 		Account: "👤", Bullet: "•", More: "…", HLine: "─", BarFull: "█", BarEmpty: "░",
+		TreeMid: "├─> ", TreeEnd: "└─> ", TreeBar: "│ ", TreeGap: "  ",
 		Menu: map[string]string{"?": "❓", "c": "📝", "i": "📬", "l": "📁", "f": "🔍", "a": "📒", "b": "💾", "s": "🔧", "q": "🚪"},
 	}
 	unicodeIcons = Icons{
 		New: "N", Deleted: "D", Answered: "A", Forwarded: "F", Flagged: "*", Attach: "@", Marked: "X", ToMe: "+",
 		Inbox: " ", Sent: " ", Drafts: " ", Trash: " ", Junk: " ", Archive: " ", Folder: " ", Container: " ",
 		Account: "", Bullet: "•", More: "…", HLine: "─", BarFull: "█", BarEmpty: "░",
+		TreeMid: "├─> ", TreeEnd: "└─> ", TreeBar: "│ ", TreeGap: "  ",
 	}
 	asciiIcons = Icons{
 		New: "N", Deleted: "D", Answered: "A", Forwarded: "F", Flagged: "*", Attach: "@", Marked: "X", ToMe: "+",
 		Inbox: " ", Sent: " ", Drafts: " ", Trash: " ", Junk: " ", Archive: " ", Folder: " ", Container: " ",
 		Account: "", Bullet: "*", More: ".", HLine: "─", BarFull: "#", BarEmpty: ".",
+		TreeMid: "|-> ", TreeEnd: "`-> ", TreeBar: "| ", TreeGap: "  ",
 	}
 )
 
