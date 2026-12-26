@@ -363,7 +363,7 @@ func (s *ViewerScreen) HandleKey(a *App, k string, _ tea.KeyPressMsg) (tea.Cmd, 
 		}
 	case composeToKey:
 		if s.c != nil {
-			return a.composeToSender(s.c.parsed.From), true
+			return a.composeToAddrs(s.f, s.c.parsed.From, s.c.parsed.To), true
 		}
 	case "y":
 		return s.askImages(a), true

@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tenox7/neopine/internal/mail"
 	"github.com/tenox7/neopine/internal/msg"
@@ -217,4 +219,61 @@ func TestComposeToInterrupted(t *testing.T) {
 		t.Fatalf("C: %+v", a.prompt)
 	}
 	ta.key("ctrl+c")
+}
+
+// TestComposeToOwn: on the user's own mail (Sent, Drafts, or from the
+// user's address) @ writes to the To line, not to the user.
+func TestComposeToOwn(t *testing.T) {
+	ta := newTestApp(t, "")
+	a := ta.a
+
+	// In INBOX, a message from the user: to all of its To line.
+	ta.deliver("From: You <" + ta.ac.Cfg.Email + ">\r\nTo: Bob <bob@x.example>, carol@x.example\r\n" +
+		"Subject: Note to self\r\nDate: Tue, 22 Dec 2026 10:00:00 +0000\r\n\r\ntext\r\n")
+	ta.subjectAt("Note to self")
+	ta.key(composeToKey)
+	ta.composedTo("own mail in INBOX", ta.ac, "bob@x.example", "carol@x.example")
+
+	ta.openFolder("Sent")
+	if !strings.Contains(helpIndex, "To line of your own mail") || !strings.Contains(helpViewer, "To line of your own mail") {
+		t.Error("the help does not say where @ writes for own mail")
+	}
+	ta.subjectAt("Re: Photo from the coast")
+	ta.key(composeToKey)
+	if s, ok := a.top().(*ComposeScreen); !ok || !strings.Contains(s.fields[1].edit.Value(), "Ada Lovelace") {
+		t.Fatalf("Sent: the To line has no name of the recipient: %T", a.top())
+	}
+	ta.composedTo("Sent, index", ta.ac, "ada@engine.example")
+	ta.key("enter")
+	if _, ok := a.top().(*ViewerScreen); !ok {
+		t.Fatalf("Return: %T", a.top())
+	}
+	ta.key(composeToKey)
+	ta.composedTo("Sent, message text", ta.ac, "ada@engine.example")
+	ta.key("<")
+
+	// In Sent, a message from another address still goes to its To line:
+	// the folder says it was sent.
+	err := ta.ac.Store.Append(context.Background(), "Sent", []byte("From: Old <old@x.example>\r\nTo: dan@x.example\r\n"+
+		"Subject: From an old address\r\nDate: Tue, 22 Dec 2026 11:00:00 +0000\r\n\r\ntext\r\n"), nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No To line: nothing to write to, and not the user's own address.
+	err = ta.ac.Store.Append(context.Background(), "Sent", []byte("From: You <"+ta.ac.Cfg.Email+">\r\nBcc: eve@x.example\r\n"+
+		"Subject: Only Bcc\r\nDate: Tue, 22 Dec 2026 12:00:00 +0000\r\n\r\ntext\r\n"), nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ta.key("ctrl+r")
+	ta.msg(nil)
+	ta.subjectAt("From an old address")
+	ta.key(composeToKey)
+	ta.composedTo("Sent, another From", ta.ac, "dan@x.example")
+	ta.subjectAt("Only Bcc")
+	a.status, a.statusErr = "", false
+	ta.key(composeToKey)
+	if _, ok := a.top().(*ComposeScreen); ok || !a.statusErr || !strings.Contains(a.status, "no address in its To line") {
+		t.Fatalf("Sent, no To: %T, status %q", a.top(), a.status)
+	}
 }

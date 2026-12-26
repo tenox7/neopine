@@ -122,6 +122,7 @@ Acting:   D delete (moves to Trash; see Setup > Accounts > F)
           ^T mark as unread; on an unread message: as read (also Alt+U)
           T take the sender's address into the address book
           @ compose to: a new, empty message to the sender
+            (to the To line of your own mail, as in Sent)
           W search (headers here, then the server)    $ sort
           / filter: show only the messages that have a text
           H collapse or expand a thread (sort by thread: $, then T)
@@ -224,6 +225,7 @@ Acting:   R reply   F forward   D delete   V move (also S)   * flag
             take back the message you just sent (^X)
           E export  | pipe      T take address      W search the text
           @ compose to: a new, empty message to the sender
+            (to the To line of your own mail, as in Sent)
           ^T mark as unread (^T again: as read).  It stays unread until
           you open it again.
 Parts:    > lists the attachments: view, save, pipe, open

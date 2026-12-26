@@ -197,7 +197,8 @@ func (a *App) forward(f *Folder, uid mail.UID) tea.Cmd {
 	})
 }
 
-// composeToKey is ComposeTo: a new message to the sender of a message.
+// composeToKey is ComposeTo: a new message to the sender of a message,
+// or to its recipients when the message is the user's own.
 // The letters of the index and of the message text are all in use.
 const composeToKey = "@"
 
@@ -209,17 +210,29 @@ func (a *App) composeTo(f *Folder, uid mail.UID) tea.Cmd {
 		a.Error("No message")
 		return nil
 	}
-	if e := f.envs[uid]; e != nil && len(senders(e.From)) > 0 {
-		return a.composeToSender(e.From)
+	if e := f.envs[uid]; e != nil {
+		if to, _ := writeTo(a, f, e.From, e.To); len(to) > 0 {
+			return a.composeToAddrs(f, e.From, e.To)
+		}
 	}
 	// The index line of some stores has the name of the sender only (an
 	// Outlook data file): the message has the address.
 	return a.withMessage(f, uid, func(a *App, c cachedMsg) tea.Cmd {
-		return a.composeToSender(c.parsed.From)
+		return a.composeToAddrs(f, c.parsed.From, c.parsed.To)
 	})
 }
 
-// senders gives the addresses of a From line that a mail can go to.
+// writeTo gives the addresses @ writes to: the sender, or the To line of
+// a message the user sent (Sent, Drafts, or from the user's address), as
+// the index shows "To:" for it. own says which.
+func writeTo(a *App, f *Folder, from, to []mail.Address) (addrs []mail.Address, own bool) {
+	if (f != nil && (f.role == mail.RoleSent || f.role == mail.RoleDrafts)) || isFromMe(a, &mail.Envelope{From: from}) {
+		return senders(to), true
+	}
+	return senders(from), false
+}
+
+// senders gives the addresses of an address line that a mail can go to.
 func senders(from []mail.Address) []mail.Address {
 	var out []mail.Address
 	for _, ad := range from {
@@ -230,10 +243,14 @@ func senders(from []mail.Address) []mail.Address {
 	return out
 }
 
-func (a *App) composeToSender(from []mail.Address) tea.Cmd {
-	to := senders(from)
+func (a *App) composeToAddrs(f *Folder, from, rcpt []mail.Address) tea.Cmd {
+	to, own := writeTo(a, f, from, rcpt)
 	if len(to) == 0 {
-		a.Error("This message has no address of a sender to write to")
+		if own {
+			a.Error("This message has no address in its To line to write to")
+		} else {
+			a.Error("This message has no address of a sender to write to")
+		}
 		return nil
 	}
 	// Not composeNew: an interrupted message is not offered here, as R
