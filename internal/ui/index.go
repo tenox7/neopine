@@ -449,13 +449,7 @@ func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
 			sel.Render(msg.Pad("     "+subj, w)),
 		}
 	}
-	base := th.Normal
-	switch {
-	case fl.Has(mail.FlagDeleted):
-		base = th.Deleted
-	case !fl.Has(mail.FlagSeen):
-		base = th.Unseen
-	}
+	base := lineStyle(th, fl)
 	st := status
 	if status == th.Icons.New {
 		st = th.Accent.Render(status)
@@ -468,6 +462,23 @@ func indexLines2(a *App, f *Folder, i, w int, sel *lipgloss.Style) []string {
 		mark + toMe + st + fg + " " + base.Render(from) + " " + th.Dim.Render(date),
 		"     " + treeSubject(th, base, tree, subj),
 	}
+}
+
+// lineStyle is the style of the name and the subject of a message in a
+// list: deleted, flagged (new and flagged mail keeps what the new style
+// adds to the flagged one), new, or normal.
+func lineStyle(th *Theme, fl mail.Flags) lipgloss.Style {
+	switch {
+	case fl.Has(mail.FlagDeleted):
+		return th.Deleted
+	case fl.Has(mail.FlagFlagged) && !fl.Has(mail.FlagSeen):
+		return th.Flagged.Inherit(th.Unseen)
+	case fl.Has(mail.FlagFlagged):
+		return th.Flagged
+	case !fl.Has(mail.FlagSeen):
+		return th.Unseen
+	}
+	return th.Normal
 }
 
 // treeSubject draws a subject that starts with the lines of the thread
@@ -605,13 +616,7 @@ func indexLine(a *App, f *Folder, i, w int, sel *lipgloss.Style) string {
 	tree := f.treePrefix(uid, th.Icons)
 	subj = msg.Truncate(tree+subj, subjw, th.Icons.More)
 
-	base := th.Normal
-	switch {
-	case fl.Has(mail.FlagDeleted):
-		base = th.Deleted
-	case !fl.Has(mail.FlagSeen):
-		base = th.Unseen
-	}
+	base := lineStyle(th, fl)
 	if sel != nil {
 		plain := fmt.Sprintf("%s%s%s%s %s%s %s %s %s", mark, toMe, status, flag, num, msg.Pad(date, 7), from, msg.PadLeft(size, 7), subj)
 		return sel.Render(msg.Pad(plain, w))

@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tenox7/neopine/internal/config"
+	"github.com/tenox7/neopine/internal/mail"
 )
 
 func sameColor(a, b color.Color) bool {
@@ -618,5 +619,58 @@ func TestPickLookColor(t *testing.T) {
 	a.cfg.Theme["select_bg"] = "#E0AF68"
 	if got := p.current(a, 1); got != orange {
 		t.Fatalf("the number of the color is line %d of the picker, want %d", got, orange)
+	}
+}
+
+// TestFlaggedLine: the flagged color is for the line of a flagged
+// message, as Kolor shows it: the name and the subject, not only the
+// star. New and flagged mail keeps what the new style adds.
+func TestFlaggedLine(t *testing.T) {
+	ta := newTestApp(t, "ui = \"modern\"")
+	a := ta.a
+	a.setColor("flagged_fg", "#0a0b0c")
+	f := a.folder
+	uid := ta.subjectAt("COBOL code review")
+	f.SetFlag(uid, mail.FlagFlagged, true)
+	f.SetFlag(uid, mail.FlagSeen, true)
+	i := f.indexOf(uid)
+	e := f.envs[uid]
+	color := "38;2;10;11;12"
+	// in: the text is drawn in the flagged color.
+	in := func(where, line, text string) {
+		t.Helper()
+		at := strings.Index(line, text)
+		if at < 0 {
+			t.Fatalf("%s: no %q in %q", where, text, line)
+		}
+		start := strings.LastIndex(line[:at], "\x1b[")
+		if start < 0 || !strings.Contains(line[start:at], color) {
+			t.Errorf("%s: %q is not in the flagged color: %q", where, text, line)
+		}
+	}
+	line := indexLine(a, f, i, 100, nil)
+	in("index", line, e.Subject)
+	in("index", line, e.From[0].Name)
+	two := strings.Join(indexLines2(a, f, i, 60, nil), "\n")
+	in("two-line index", two, e.Subject)
+	in("two-line index", two, e.From[0].Name)
+	hit := searchHit{acct: ta.ac, folder: f.name, env: e}
+	s := &SearchScreen{}
+	in("search", s.line(a, hit, false, 100, 10, 20, false), e.Subject)
+
+	// Deleted wins over flagged; new and flagged is bold.
+	th := NewTheme("modern", config.General{}, config.ThemeOverride{"flagged_fg": "red"})
+	th.Flagged = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	st := lineStyle(th, mail.Flags{mail.FlagFlagged: true, mail.FlagSeen: true})
+	if !sameColor(st.GetForeground(), lipgloss.Color("1")) || st.GetBold() {
+		t.Errorf("flagged: %v, bold %v", st.GetForeground(), st.GetBold())
+	}
+	st = lineStyle(th, mail.Flags{mail.FlagFlagged: true})
+	if !sameColor(st.GetForeground(), lipgloss.Color("1")) || !st.GetBold() {
+		t.Errorf("new and flagged: %v, bold %v", st.GetForeground(), st.GetBold())
+	}
+	st = lineStyle(th, mail.Flags{mail.FlagFlagged: true, mail.FlagSeen: true, mail.FlagDeleted: true})
+	if !sameColor(st.GetForeground(), th.Deleted.GetForeground()) {
+		t.Errorf("deleted and flagged: %v", st.GetForeground())
 	}
 }

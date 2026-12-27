@@ -753,13 +753,7 @@ func (s *SearchScreen) line(a *App, x searchHit, sel bool, w, placew, namew int,
 		plain := " " + status + flag + " " + date + " " + place + " " + from + " " + subj
 		return th.Selected.Render(msg.Pad(plain, w))
 	}
-	base := th.Normal
-	switch {
-	case fl.Has(mail.FlagDeleted):
-		base = th.Deleted
-	case !fl.Has(mail.FlagSeen):
-		base = th.Unseen
-	}
+	base := lineStyle(th, fl)
 	st := status
 	if status == th.Icons.New {
 		st = th.Accent.Render(status)
