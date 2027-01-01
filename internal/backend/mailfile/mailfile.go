@@ -15,6 +15,7 @@ import (
 	gomail "github.com/emersion/go-message/mail"
 
 	"github.com/tenox7/neopine/internal/mail"
+	"github.com/tenox7/neopine/internal/msg"
 )
 
 // Envelope parses the header of a raw message. date is the arrival time,
@@ -121,7 +122,9 @@ func Matches(m *mail.Message, q mail.Query) bool {
 		return false
 	}
 	text := e.Subject + "\n" + mail.FormatDisplay(e.From) + "\n" + mail.FormatDisplay(e.To) + "\n" + string(m.Raw)
-	return has(text, q.Text) && has(mail.FormatDisplay(e.From), q.From) &&
+	// The raw bytes first (fast); then the text as the reader sees it:
+	// a base64 or quoted-printable body, an encoded name in any header.
+	return (has(text, q.Text) || msg.HasText(m.Raw, q.Text)) && has(mail.FormatDisplay(e.From), q.From) &&
 		has(mail.FormatDisplay(e.To)+" "+mail.FormatDisplay(e.Cc), q.To) &&
 		has(e.Subject, q.Subject) && has(body, q.Body)
 }

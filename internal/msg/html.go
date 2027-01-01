@@ -5,6 +5,8 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -213,8 +215,17 @@ func (r *htmlRenderer) text(s string) {
 	}
 }
 
-func startsSpace(s string) bool { return s != "" && strings.ContainsRune(" \t\n\r\f", rune(s[0])) }
-func endsSpace(s string) bool   { return s != "" && strings.ContainsRune(" \t\n\r\f", rune(s[len(s)-1])) }
+// startsSpace and endsSpace use the white space of strings.Fields, which
+// cuts the words: a no-break space (&nbsp;) after </b> is a space too.
+func startsSpace(s string) bool {
+	c, _ := utf8.DecodeRuneInString(s)
+	return s != "" && unicode.IsSpace(c)
+}
+
+func endsSpace(s string) bool {
+	c, _ := utf8.DecodeLastRuneInString(s)
+	return s != "" && unicode.IsSpace(c)
+}
 
 // stripCtl drops control characters (see cleanText), so mail cannot
 // fake style marks or send terminal escapes.

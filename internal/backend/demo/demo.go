@@ -323,7 +323,7 @@ func (s *Store) Search(_ context.Context, name string, q mail.Query) ([]mail.UID
 		from := mail.FormatDisplay(e.From)
 		to := mail.FormatDisplay(append(append([]mail.Address{}, e.To...), e.Cc...))
 		ok := has(from, q.From) && has(to, q.To) && has(e.Subject, q.Subject) &&
-			has(string(m.raw), q.Body) && has(string(m.raw), q.Text) &&
+			has(string(m.raw), q.Body) && (has(string(m.raw), q.Text) || msg.HasText(m.raw, q.Text)) &&
 			(!q.Unseen || !e.Flags.Has(mail.FlagSeen)) && (!q.Flagged || e.Flags.Has(mail.FlagFlagged)) &&
 			(!q.Deleted || e.Flags.Has(mail.FlagDeleted)) &&
 			(q.Since.IsZero() || !e.Date.Before(q.Since)) && (q.Before.IsZero() || e.Date.Before(q.Before))

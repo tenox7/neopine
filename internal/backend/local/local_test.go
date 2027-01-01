@@ -248,3 +248,25 @@ func TestFolderChanges(t *testing.T) {
 		t.Error("deleted INBOX")
 	}
 }
+
+// TestSearchDecoded: the text of a search is found in a base64 body and
+// in an encoded name, as an IMAP server finds it.
+func TestSearchDecoded(t *testing.T) {
+	e := newStore(t)
+	ctx := context.Background()
+	raws := []string{
+		"Subject: a\nContent-Type: text/html\nContent-Transfer-Encoding: base64\n\nPHA+Sm9obiZuYnNwO1NtaXRoPC9wPg==\n",
+		"Subject: b\nCc: =?utf-8?q?John_Smith?= <js@example.com>\n\nhello\n",
+		"Subject: c\n\nnobody here\n",
+	}
+	for _, r := range raws {
+		if err := e.st.Append(ctx, "postponed-msgs", []byte(r), nil, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, _ := e.st.Open(ctx, "postponed-msgs")
+	uids, err := e.st.Search(ctx, "postponed-msgs", mail.Query{Text: "john smith"})
+	if err != nil || len(uids) != 2 || uids[0] != st.UIDs[0] || uids[1] != st.UIDs[1] {
+		t.Errorf("search: %v %v (folder %v)", uids, err, st.UIDs)
+	}
+}
